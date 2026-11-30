@@ -77,6 +77,7 @@ Each waits on the user's yes unless its state says otherwise.
 | fb's own version known when a program is built: the game keeps it by hand as `FB_VERSION` in app/app.fb, with a test holding it to `fb --version` | scpcb-x, M13, 2026-11-15 | scpcb-x's docs/engine.md | added in 1.4.0: std.core's `FB_VERSION`, `FB_VERSION_MAJOR`, `FB_VERSION_MINOR`, and `FB_VERSION_PATCH`; scpcb-x's own line and its test are gone (5221ace) |
 | A test executable that `fb test -o` builds taking `--exact` and `--filter` itself, or saying it doesn't: run by itself with `--help` or `--exact name` it runs every test, since the tests to run come from `fb test` another way | scpcb-x, 2026-11-16 | | the user's to decide |
 | `fb test` saying each test's result as it ends when its output isn't a terminal: piped to a file it prints "Running 995 tests" and then nothing until the last is done, so a run that's stuck and one that's slow look the same for as long as it takes | scpcb-x, 2026-11-16 | | the user's to decide |
+| A generic Function calling another whose `For Method` loop has `Where R: I`: refused, "needs what each Method of T has for R to implement I, but nothing says that of T's Methods", and no `Where` can say it, so the loops can't be split into a helper. luau's Register keeps its loops in one Method, in a `Try`, to take back a failed registration | fb-luau, 0.4.0, 2026-11-29 | where_through.fb | the user's to decide |
 
 ## fbengine
 
