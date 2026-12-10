@@ -27,8 +27,9 @@ scpcb-x's three open bugs (2026-12-09).
   sincos, while a debug build called them, and MinGW's results differ in the last bit.
   `keep_inexact_math` makes each call of an inexact C math function `nobuiltin`, whoever
   declares it, and `**` on floats calls pow or powf rather than llvm.pow, with `x ** 2` as
-  `x * x` in both builds. Tests: tests/programs/math_both_builds, whose Asin, Acos, Tanh, and
-  Global lines differed by a bit in fb 1.5.0's release build; codegen "a release build calls the
+  `x * x` in both builds. Tests: tests/programs/release_math_both_builds, which holds each result
+  against the same call on an argument read at run time, so it says the same on every C library,
+  and whose Asin, Acos, Tanh, and Global lines are False in fb 1.5.0's release build; codegen "a release build calls the
   C library's inexact math, as a debug build does", failing on 26b4cb49. scpcb-x's own split
   wasn't fb's: its traced moves were the same bits in both builds, and fbengine's collision
   gave two results for them, as a debug build reads the game's assets/ as they are and a release
