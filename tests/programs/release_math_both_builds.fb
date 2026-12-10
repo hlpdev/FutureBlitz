@@ -1,0 +1,30 @@
+// A release build's math function gives the C library's result, as a debug build's does, though
+// the optimizer knows the arguments: it doesn't work the call out itself, in double and then
+// rounded, which MinGW's asinf, acosf, and tanhf differ from in the last bit for these. Each
+// result is held against the same call on its argument read at run time, which the optimizer
+// can't see, so the program says the same on every C library. Locals, which the optimizer sees
+// through, and a Global, which it would work out as the program starts.
+Import std.core
+Import std.math
+
+Function Hidden(text: String): Float32 => Float32.Parse(text) ?? 0
+
+Function Same(known: Float32, hidden: Float32): Bool => known.ToBits() == hidden.ToBits()
+
+Global started: Float32 = Asin(-0.8566517 As Float32)
+
+Local a: Float32 = -0.8566517
+Local b: Float32 = -0.5766489
+Local c: Float32 = -0.8859003
+Local d: Float32 = -0.9895381
+Local e: Float32 = -0.5410558
+Local f: Float32 = -1.2675867
+Print("Asin", Same(Asin(a), Asin(Hidden("-0.8566517"))), Same(Asin(b), Asin(Hidden("-0.5766489"))),
+      Same(Asin(c), Asin(Hidden("-0.8859003"))), Same(Asin(d), Asin(Hidden("-0.9895381"))))
+Print("Acos", Same(Acos(e), Acos(Hidden("-0.5410558"))))
+Print("Tanh", Same(Tanh(f), Tanh(Hidden("-1.2675867"))))
+Print("Global", Same(started, Asin(Hidden("-0.8566517"))))
+// x ** 2 is x * x, exactly, and any other power the C library's.
+Local g: Float32 = 1.1
+Local h: Float32 = Hidden("1.1")
+Print("Power", Same(g ** 2, g * g), Same(g ** (2.5 As Float32), h ** (2.5 As Float32)))
