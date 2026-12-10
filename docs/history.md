@@ -3,7 +3,7 @@
 What each milestone and step added, by name, and each review's fixes, as CLAUDE.md kept
 them while each was built. Newest first.
 
-## After 1.5.0
+## 1.5.1
 
 scpcb-x's three open bugs (2026-12-09).
 
