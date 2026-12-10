@@ -86,8 +86,8 @@ What a game found in the engine, kept here beside FutureBlitz's so there's one l
 
 | What | Found by | Shown by | State |
 |---|---|---|---|
-| A `Sprite2D`'s last row and last column of pixels aren't always drawn, by where on the screen it is | scpcb-x, 2026-11-11 | the note scpcbx-sprite2d-last-row.md, with a program | a bug, open, with the engine's rendering lane |
-| A model loaded again by hot reload has its file's own materials, so a room whose look the game set is drawn nearly black until it's made again; a hook as an asset's reloaded would let a game give it its look again | scpcb-x, 2026-11-11 | scpcb-x's rooms/look.fb | a bug, open, with the engine's rendering lane |
+| A `Sprite2D`'s last row and last column of pixels aren't always drawn, by where on the screen it is | scpcb-x, 2026-11-11 | the note scpcbx-sprite2d-last-row.md, with a program | fixed in fbengine 1.2.0: its last row and column are drawn wherever it is |
+| A model loaded again by hot reload has its file's own materials, so a room whose look the game set is drawn nearly black until it's made again; a hook as an asset's reloaded would let a game give it its look again | scpcb-x, 2026-11-11 | scpcb-x's rooms/look.fb | fixed in fbengine 1.2.0: a reloaded model keeps what's set on a material its file hasn't changed, and `Assets.OnReload` runs as each asset's loaded again |
 | `Canvas` has no stored-values blending, as `Camera.SetStoredValues(True)` gives 3D, so what a HUD fades or adds is brighter than the original game's | scpcb-x, 2026-11-11 | the note scpcbx-canvas-stored-values.md | a gap, open, with the engine's rendering lane |
 | Building a scene with `Gpu.SetDisabled(True)`: inert textures and materials, so one path makes a room for a window and for a server | scpcb-x, 2026-11-11 | scpcb-x's main.fb:48 | wanted |
 | Hiding what's drawn of a tree of entities and leaving it solid | scpcb-x, 2026-11-11 | | wanted |
