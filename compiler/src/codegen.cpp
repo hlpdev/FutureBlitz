@@ -223,11 +223,56 @@ void drop_linkage_names(LLVMModuleRef module) {
     }
 }
 
+/// The C library's math functions whose results it rounds its own way, not always to the
+/// nearest value, as MinGW's asinf doesn't. The optimizer would work a call of one out at
+/// compile time when it knows the arguments, in double and then rounded, or rewrite it as
+/// another, so a release build's result could differ from a debug build's, which calls it, in
+/// the last bit, and a game's simulation from there. The exact ones, like sqrt, floor, and fma,
+/// stay the optimizer's.
+constexpr std::array<std::string_view, 46> inexact_math{
+    "acos",  "acosf",  "acosh", "acoshf", "asin",  "asinf",  "asinh", "asinhf", "atan", "atanf",
+    "atan2", "atan2f", "atanh", "atanhf", "cbrt",  "cbrtf",  "cos",   "cosf",   "cosh", "coshf",
+    "exp",   "expf",   "exp2",  "exp2f",  "expm1", "expm1f", "hypot", "hypotf", "log",  "logf",
+    "log10", "log10f", "log1p", "log1pf", "log2",  "log2f",  "pow",   "powf",   "sin",  "sinf",
+    "sinh",  "sinhf",  "tan",   "tanf",   "tanh",  "tanhf",
+};
+
+/// Has every call of an inexact C math function, whoever declared it, be a call in every build:
+/// "nobuiltin", which keeps the optimizer from knowing what it computes.
+void keep_inexact_math(LLVMModuleRef module) {
+    constexpr std::string_view name = "nobuiltin";
+    const unsigned kind = LLVMGetEnumAttributeKindForName(name.data(), name.size());
+    LLVMAttributeRef attribute = LLVMCreateEnumAttribute(LLVMGetModuleContext(module), kind, 0);
+    const auto whole = static_cast<LLVMAttributeIndex>(LLVMAttributeFunctionIndex);
+    for (LLVMValueRef function = LLVMGetFirstFunction(module); function != nullptr;
+         function = LLVMGetNextFunction(function)) {
+        for (LLVMBasicBlockRef block = LLVMGetFirstBasicBlock(function); block != nullptr;
+             block = LLVMGetNextBasicBlock(block)) {
+            for (LLVMValueRef instruction = LLVMGetFirstInstruction(block); instruction != nullptr;
+                 instruction = LLVMGetNextInstruction(instruction)) {
+                if (LLVMIsACallInst(instruction) == nullptr) {
+                    continue;
+                }
+
+                LLVMValueRef called = LLVMGetCalledValue(instruction);
+                std::size_t length = 0;
+                const char* called_name =
+                    LLVMIsAFunction(called) != nullptr ? LLVMGetValueName2(called, &length) : "";
+                if (std::ranges::contains(inexact_math, std::string_view(called_name, length))) {
+                    LLVMAddCallSiteAttribute(instruction, whole, attribute);
+                }
+            }
+        }
+    }
+}
+
 /// Runs `passes` over a module, with SIMD in a release build. Every function keeps its frame
-/// for traces, as keep_frames() says, which the passes read.
+/// for traces, as keep_frames() says, which the passes read, and the inexact math calls stay
+/// calls, as keep_inexact_math() says.
 std::expected<void, std::string> run_passes(LLVMModuleRef module, LLVMTargetMachineRef machine,
                                             const build_mode_t mode, const char* passes) {
     keep_frames(module);
+    keep_inexact_math(module);
     LLVMPassBuilderOptionsRef options = LLVMCreatePassBuilderOptions();
     // A release build turns loops over arrays and straight-line code on several values, like a
     // Vec4's Operators, into SIMD instructions.
@@ -4207,6 +4252,28 @@ private:
                               static_cast<unsigned>(arguments.size()), "");
     }
 
+    /// A float to a power: x ** 2 is x * x, which is exact, and any other the C library's pow
+    /// or powf, as debug and release builds both call it, which llvm.pow wouldn't be, as the
+    /// optimizer works one out when it knows its arguments.
+    LLVMValueRef power(LLVMValueRef base, LLVMValueRef exponent) {
+        LLVMTypeRef type = LLVMTypeOf(base);
+        LLVMBool lost = 0;
+        if (LLVMIsAConstantFP(exponent) != nullptr &&
+            LLVMConstRealGetDouble(exponent, &lost) == 2.0) {
+            return LLVMBuildFMul(builder(), base, base, "");
+        }
+
+        const char* name = LLVMGetTypeKind(type) == LLVMFloatTypeKind ? "powf" : "pow";
+        std::array<LLVMTypeRef, 2> parameters{ type, type };
+        LLVMTypeRef function_type = LLVMFunctionType(type, parameters.data(), 2, 0);
+        LLVMValueRef function = LLVMGetNamedFunction(m_module.get(), name);
+        if (function == nullptr) {
+            function = LLVMAddFunction(m_module.get(), name, function_type);
+        }
+
+        return call({ .type = function_type, .value = function }, { base, exponent });
+    }
+
     /// Calls an LLVM intrinsic like "llvm.sadd.with.overflow", overloaded on `type`.
     LLVMValueRef call_intrinsic(const std::string_view name, LLVMTypeRef type,
                                 std::vector<LLVMValueRef> arguments) {
@@ -5045,7 +5112,7 @@ private:
         case binary_op_t::REMAINDER:
             return LLVMBuildFRem(builder(), left, right, "");
         case binary_op_t::POWER:
-            return call_intrinsic("llvm.pow", llvm_type(type), { left, right });
+            return power(left, right);
         case binary_op_t::EQUAL:
             return LLVMBuildFCmp(builder(), LLVMRealOEQ, left, right, "");
         case binary_op_t::NOT_EQUAL:

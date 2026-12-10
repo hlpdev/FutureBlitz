@@ -185,6 +185,33 @@ TEST_CASE("release builds turn a Vec4's and a Mat4's Operators into SIMD instruc
     }
 }
 
+TEST_CASE("a release build calls the C library's inexact math, as a debug build does",
+          "[codegen]") {
+    // The optimizer would work Asin out itself, knowing its argument, or fold llvm.pow, and get
+    // a last bit other than the C library's, which a debug build calls.
+    const std::string_view program = "Import std.core\n"
+                                     "Import std.math\n"
+                                     "Local a: Float32 = -0.8566517\n"
+                                     "Print(Asin(a), Sin(a) + Cos(a))\n"
+                                     "Local g: Float32 = 1.1\n"
+                                     "Print(g ** 2, g ** (2.5 As Float32))\n";
+    for (const std::string_view triple :
+         { "x86_64-w64-windows-gnu", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin" }) {
+        INFO(triple);
+        const std::string release = ir_of(program, fb::build_mode_t::RELEASE, triple);
+        REQUIRE_FALSE(release.empty());
+        INFO(release);
+        CHECK(release.contains("@asinf("));
+        CHECK(release.contains("@sinf("));
+        CHECK(release.contains("@cosf("));
+        CHECK_FALSE(release.contains("sincos"));
+        CHECK(release.contains("@powf("));
+        CHECK_FALSE(release.contains("llvm.pow"));
+        // x ** 2 is x * x in both builds, which is exact.
+        CHECK_FALSE(ir_of(program, fb::build_mode_t::DEBUG, triple).contains("llvm.pow"));
+    }
+}
+
 TEST_CASE("on Apple's targets a function keeps a frame pointer, as their ABI has", "[codegen]") {
     const std::string_view program = "Import std.core\n"
                                      "Function Twice(n: Int): Int => n * 2\n"

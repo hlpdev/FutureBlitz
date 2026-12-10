@@ -1,0 +1,25 @@
+// A math function's result is the C library's in a debug and a release build alike, though a
+// release build's optimizer knows the arguments: it doesn't work the call out itself, in double
+// and then rounded, which MinGW's asinf, acosf, and tanhf differ from in the last bit for these.
+// Their bits, held in Locals, which the optimizer sees through, and a Global, which it would work
+// out as the program starts.
+Import std.core
+Import std.math
+
+Function Bits(x: Float32): UInt32 => x.ToBits()
+
+Global started: Float32 = Asin(-0.8566517 As Float32)
+
+Local a: Float32 = -0.8566517
+Local b: Float32 = -0.5766489
+Local c: Float32 = -0.8859003
+Local d: Float32 = -0.9895381
+Local e: Float32 = -0.5410558
+Local f: Float32 = -1.2675867
+Print("Asin", Bits(Asin(a)), Bits(Asin(b)), Bits(Asin(c)), Bits(Asin(d)))
+Print("Acos", Bits(Acos(e)))
+Print("Tanh", Bits(Tanh(f)))
+Print("Global", Bits(started))
+// x ** 2 is x * x, exactly, in both, and any other power the C library's.
+Local g: Float32 = 1.1
+Print("Power", Bits(g ** 2), Bits(g * g), Bits(g ** (2.5 As Float32)))

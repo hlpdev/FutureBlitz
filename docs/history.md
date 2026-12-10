@@ -3,6 +3,38 @@
 What each milestone and step added, by name, and each review's fixes, as CLAUDE.md kept
 them while each was built. Newest first.
 
+## After 1.5.0
+
+scpcb-x's three open bugs (2026-12-09).
+
+- **A late file's errors behind a build's warnings**: a build showed its first 100 diagnostics in
+  its files' order, so scpcb-x's 9 errors in tests/steam_test.fb were under "17 more
+  diagnostics aren't shown". `report_diagnostics` shows the errors first among the hundred, then
+  the warnings, each in its order. Test: cli "fb shows a build's errors before its warnings,
+  whatever file they're in", 241 warnings before another file's error, which wasn't shown on
+  26b4cb49.
+- **fb test and fb check disagreed on unused Imports**: an Import with As was unused unless its
+  qualifier was, though a call of a Method an Extend in its module adds needs the Import and
+  doesn't name it (scpcb-x's `Import "../sim/joining" As Seating`, which taking out was three
+  errors); `check_unused_imports` counts such a call. And whether only an Import loads a module
+  whose Global runs code went by every module's Imports, a test's too, so fb test reported an
+  Import that fb check kept (`m_importers` leaves out a tests package's and another main
+  file's). Tests: inspect "an Import with As is used by a call of what its module's Extend
+  adds" and cli "fb test and fb check agree on an Import kept for the code its module runs",
+  each failing on 26b4cb49.
+- **Debug and release floats**: LLVM worked out a call of the C library's asinf, acosf, or tanhf
+  whose arguments it knew, in double and then rounded, and merged Sin and Cos of one value into
+  sincos, while a debug build called them, and MinGW's results differ in the last bit.
+  `keep_inexact_math` makes each call of an inexact C math function `nobuiltin`, whoever
+  declares it, and `**` on floats calls pow or powf rather than llvm.pow, with `x ** 2` as
+  `x * x` in both builds. Tests: tests/programs/math_both_builds, whose Asin, Acos, Tanh, and
+  Global lines differed by a bit in fb 1.5.0's release build; codegen "a release build calls the
+  C library's inexact math, as a debug build does", failing on 26b4cb49. scpcb-x's own split
+  wasn't fb's: its traced moves were the same bits in both builds, and fbengine's collision
+  gave two results for them, as a debug build reads the game's assets/ as they are and a release
+  build the cooked pak, whose models meshoptimizer reorders, and the collision goes by the
+  triangles' order.
+
 ## 1.5.0
 
 Reflection's parameter names and docs, for luau's definitions (2026-11-27).

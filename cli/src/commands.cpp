@@ -690,12 +690,27 @@ std::string shown_name(const compilation_t& compilation, const std::filesystem::
 }
 
 /// Prints a compilation's diagnostics, and gives how many are errors. A file with thousands of
-/// errors, like one that isn't source code, shows the first ones.
+/// errors, like one that isn't source code, shows the first ones. The errors come first among
+/// those shown, then the warnings fill the rest, so an error in a late file isn't left out behind
+/// a package's warnings; those shown keep their order.
 std::size_t report_diagnostics(const console_t& console, const compilation_t& compilation) {
     const std::span<const diagnostic_t> diagnostics = compilation.diagnostics.diagnostics();
-    for (const diagnostic_t& diagnostic : diagnostics | std::views::take(shown_diagnostics)) {
-        console_t::print_error(
-            render_pretty(diagnostic, compilation.sources, console.diagnostics()));
+    std::vector<bool> shown(diagnostics.size(), false);
+    std::size_t room = shown_diagnostics;
+    for (const bool errors : { true, false }) {
+        for (std::size_t i = 0; i < diagnostics.size() && room > 0; ++i) {
+            if (!shown[i] && (diagnostics[i].severity == severity_t::ERROR) == errors) {
+                shown[i] = true;
+                --room;
+            }
+        }
+    }
+
+    for (std::size_t i = 0; i < diagnostics.size(); ++i) {
+        if (shown[i]) {
+            console_t::print_error(
+                render_pretty(diagnostics[i], compilation.sources, console.diagnostics()));
+        }
     }
 
     if (const std::size_t rest =

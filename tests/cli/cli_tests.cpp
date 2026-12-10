@@ -4954,6 +4954,34 @@ TEST_CASE("fb shows the first hundred diagnostics of a file with many", "[cli]")
     CHECK(checked.output.contains("many_errors.fb has 150 errors\n"));
 }
 
+TEST_CASE("fb shows a build's errors before its warnings, whatever file they're in", "[cli]") {
+    // 120 Functions' warnings before another file's error, which the first hundred in order
+    // left out, as scpcb-x's old warnings did a late test file's errors.
+    std::string text = "Import std.core\nImport \"later\"\n";
+    for (int i = 0; i < 120; ++i) {
+        text += std::format("Function F{}()\n    Local unused{} = 1\nEnd Function\n", i, i);
+    }
+
+    text += "Late()\n";
+    write_source("late_error/project.toml", "[project]\nname = \"late\"\nversion = \"0.1.0\"\n");
+    write_source("late_error/main.fb", text);
+    const std::filesystem::path later =
+        write_source("late_error/later.fb", "Import std.core\n"
+                                            "Public Function Late()\n"
+                                            "    Local late: Int = \"a\"\n"
+                                            "End Function\n");
+    const fb::process_result_t checked =
+        fb_run({ "check", fb::to_utf8(later.parent_path()), "--color", "never" });
+    INFO(checked.output);
+    CHECK(checked.exit_code == 1);
+    CHECK(checked.output.contains("late: Int"));
+    CHECK(checked.output.contains("expected Int32, found String"));
+    // The warnings fill the rest of the hundred, in their order, and the others are counted.
+    CHECK(checked.output.contains("unused0"));
+    CHECK(checked.output.contains("more diagnostics aren't shown\n"));
+    CHECK(checked.output.contains("has 1 error\n"));
+}
+
 TEST_CASE("fb takes a .fb file's extension in any letter case", "[cli]") {
     const std::filesystem::path source =
         write_source("SHOUT.FB", "Import std.core\nPrint(\"loud\")\n");
@@ -6365,4 +6393,37 @@ TEST_CASE("a prebuilt library is the build it says, built with the program's bui
     INFO(changed.output);
     CHECK(changed.exit_code == 1);
     CHECK(changed.output.contains("error: top v0.1.0 was built with src v0.1.0 (source:"));
+}
+
+TEST_CASE("fb test and fb check agree on an Import kept for the code its module runs", "[cli]") {
+    // main.fb's Import of outer.fb loads inner.fb, whose Global runs code, and nothing else of the
+    // program does, so it isn't unused; a test's Import of inner.fb isn't the program's, as
+    // scpcb-x's test build took states/gathering.fb's for one that's unused where fb check didn't.
+    const std::filesystem::path folder = std::filesystem::path(FB_TEST_OUTPUT) / "kept_import";
+    std::filesystem::remove_all(folder);
+    const folder_writer_t write{ .folder = folder };
+    write("project.toml", "[project]\nname = \"kept\"\nversion = \"0.1.0\"\n");
+    write("main.fb", "Import std.core\nImport \"./outer\"\nPrint(\"main\")\n");
+    write("outer.fb", "Import \"./inner\"\nPublic Function Outer(): Int => 1\n");
+    write("inner.fb", "Import std.core\n"
+                      "Function Init(): Int\n"
+                      "    Print(\"init ran\")\n"
+                      "    Return 1\n"
+                      "End Function\n"
+                      "Public Global ready = Init()\n");
+    write("tests/inner_test.fb", "Import std.test\n"
+                                 "Import kept.inner\n"
+                                 "@Test Function Ready()\n"
+                                 "    Expect(ready == 1)\n"
+                                 "End Function\n");
+    const fb::process_result_t checked =
+        fb_run({ "check", fb::to_utf8(folder), "--color", "never" });
+    const fb::process_result_t tested = fb_run({ "test", fb::to_utf8(folder), "--color", "never" });
+    INFO(checked.output);
+    INFO(tested.output);
+    CHECK(checked.exit_code == 0);
+    CHECK(tested.exit_code == 0);
+    CHECK_FALSE(checked.output.contains("unused_import"));
+    CHECK_FALSE(tested.output.contains("unused_import"));
+    CHECK(tested.output.contains("1 passed; 0 failed"));
 }

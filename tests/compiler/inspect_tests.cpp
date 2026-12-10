@@ -1065,3 +1065,46 @@ TEST_CASE("std has none of the inspections' warnings", "[inspect]") {
 
     CHECK(warnings.empty());
 }
+
+TEST_CASE("an Import with As is used by a call of what its module's Extend adds", "[inspect]") {
+    // scpcb-x's states/game.fb: SetParty comes only through the Import, which a call of it as a
+    // Method doesn't name.
+    const std::string_view simulation = "Public Class Simulation\n"
+                                        "    Public Field Party: Int\n"
+                                        "End Class\n";
+    const std::string_view joining = "Import \"./simulation\"\n"
+                                     "Extend Simulation\n"
+                                     "    Public Method SetParty(n: Int)\n"
+                                     "        Party = n\n"
+                                     "    End Method\n"
+                                     "End Extend\n";
+    const program_t calls{
+        {
+            "test.fb",
+            "Import std.core\n"
+            "Import \"./simulation\"\n"
+            "Import \"./joining\" As Seating\n"
+            "Local s = Simulation()\n"
+            "s.SetParty(2)\n"
+            "Print(s.Party)\n",
+        },
+        { "simulation.fb", std::string(simulation) },
+        { "joining.fb", std::string(joining) },
+    };
+    CHECK(found(calls, fb::lint_t::UNUSED_IMPORT).empty());
+    // Without a call of what it adds, or a use of its qualifier, it's unused still.
+    const program_t idle{
+        {
+            "test.fb",
+            "Import std.core\n"
+            "Import \"./simulation\"\n"
+            "Import \"./joining\" As Seating\n"
+            "Local s = Simulation()\n"
+            "Print(s.Party)\n",
+        },
+        { "simulation.fb", std::string(simulation) },
+        { "joining.fb", std::string(joining) },
+    };
+    CHECK(found(idle, fb::lint_t::UNUSED_IMPORT) ==
+          found_t{ "\"./joining\": nothing in this file uses ./joining" });
+}

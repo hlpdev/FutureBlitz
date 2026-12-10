@@ -18017,6 +18017,13 @@ private:
                 m_importers[i].insert(i);
             }
 
+            // A test's Imports, and another main file's in fb test's build, aren't the program's,
+            // whose loading is what an unused Import's lint goes by, so fb test and fb check
+            // agree on which Import alone loads a module that runs code.
+            if (m_ast.modules().tested(modules[i].package) || modules[i].other_main) {
+                continue;
+            }
+
             for (const module_import_t& imported : modules[i].imports) {
                 for (const module_id_t target : imported.modules) {
                     m_importers[std::to_underlying(target)].insert(i);
@@ -18515,7 +18522,9 @@ private:
     }
 
     /// An Import of `module`'s, or a name a From line brings in, that nothing in its file uses:
-    /// no use there is of what the modules it names declare, or of the qualifier it gives. An
+    /// no use there is of what the modules it names declare, or of the qualifier it gives, or for
+    /// one with As, of the qualifier or of what an Extend there adds to another module's type,
+    /// which comes only through the Import, as a Method's call needs no qualifier. An
     /// Import of a module with an Extend that gives an Interface to another module's type is
     /// left, as code can use that without naming what the module declares, and without it the
     /// module may not be loaded; and so is one of a module whose loading runs code, as
@@ -18526,8 +18535,10 @@ private:
         }
 
         const std::size_t here = module_of(module.file);
-        // What the file uses of each module, by the names it uses.
+        // What the file uses of each module, by the names it uses, and the modules whose Extends
+        // of another module's types it uses.
         std::map<std::size_t, std::set<std::string_view>> used;
+        std::set<std::size_t> extended;
         bool test_builtins = false;
         const auto in_file = usage.used_in.find(module.file);
         const std::set<symbol_id_t> none;
@@ -18544,6 +18555,9 @@ private:
                     if (owner != m_declared_types.end()) {
                         const symbol_t& type = m_analysis.symbols[index(owner->second)];
                         used[module_of(type.span.file)].insert(type.name);
+                        if (module_of(type.span.file) != module_of(found.span.file)) {
+                            extended.insert(module_of(found.span.file));
+                        }
                     }
                 }
             }
@@ -18557,10 +18571,12 @@ private:
 
             bool interfaces = false;
             bool test = false;
+            bool extends = false;
             std::set<std::string_view> names;
             for (const module_id_t target : imported.modules) {
                 const std::size_t at = std::to_underlying(target);
                 interfaces = interfaces || m_extends_interfaces.contains(at);
+                extends = extends || extended.contains(at);
                 test = test || (m_test_module && *m_test_module == at);
                 if (const auto found = used.find(at); found != used.end()) {
                     names.insert(found->second.begin(), found->second.end());
@@ -18586,7 +18602,7 @@ private:
                 const auto given = m_modules[here].qualifiers.find(qualifier);
                 const bool qualified = given != m_modules[here].qualifiers.end() &&
                                        !uses_of(given->second, usage).empty();
-                if ((names.empty() || node->alias) && !qualified) {
+                if ((names.empty() || (node->alias && !extends)) && !qualified) {
                     lint(lint_t::UNUSED_IMPORT, node->target_span, "nothing in this file uses {}",
                          node->target)
                         .with_suggestion("Remove the Import", { removal(line) });

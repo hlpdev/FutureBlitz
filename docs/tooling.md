@@ -1072,9 +1072,12 @@ given lints. What they find:
 - **unused_parameter**: rename it with a `_`, and the calls that name it too.
 - **unused_import**: no use in the file of what the Import's modules declare, or of its
   qualifier, the Import's and From lines' own names left out. Remove the line, or a From
-  line's name. An Import is kept when the module it's the only one of has an Extend that gives
-  another module's type an Interface, which code uses without naming anything, and which without
-  it isn't loaded; and std.test's is, for its built-ins.
+  line's name. An Import with As is used by its qualifier, or by a call of what an Extend in its
+  module adds to another module's type, which comes only through it. An Import is kept when the
+  module it's the only one of has an Extend that gives another module's type an Interface, which
+  code uses without naming anything, and which without it isn't loaded, or when only it loads a
+  module whose Global runs code, where only the program's own Imports count, not its tests', so
+  fb test and fb check agree; and std.test's is, for its built-ins.
 - **unused_private**: a Private Function, Method, Property, Global, Const, type, or Alias that
   nothing in its file uses but its own code, a member of an unused type left to the type's
   warning. Remove it, with its doc comment and attributes.

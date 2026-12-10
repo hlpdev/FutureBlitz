@@ -28,6 +28,12 @@ Aliases:
 | `Float` | `Float32` |
 | `Double` | `Float64` |
 
+A float's `+ - * /`, `%`, comparisons, and conversions are IEEE's, rounded to the nearest, with
+no fused multiply-add and no reordering, in a debug and a release build alike, so the two give
+the same bits. std.math's functions that aren't exact, like `Sin`, `Asin`, `Exp`, and `Log`, and
+`**`, are the C library's, called in both builds: a release build doesn't work one out at compile
+time or make it another, which would round differently. `x ** 2` is `x * x`, which is exact.
+
 A program declares aliases of its own the same way, each another name for a type:
 
 ```vb
