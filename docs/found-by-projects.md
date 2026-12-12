@@ -79,6 +79,7 @@ Each waits on the user's yes unless its state says otherwise.
 | A test executable that `fb test -o` builds taking `--exact` and `--filter` itself, or saying it doesn't: run by itself with `--help` or `--exact name` it runs every test, since the tests to run come from `fb test` another way | scpcb-x, 2026-11-16 | | the user's to decide |
 | `fb test` saying each test's result as it ends when its output isn't a terminal: piped to a file it prints "Running 995 tests" and then nothing until the last is done, so a run that's stuck and one that's slow look the same for as long as it takes | scpcb-x, 2026-11-16 | | the user's to decide |
 | A generic Function calling another whose `For Method` loop has `Where R: I`: refused, "needs what each Method of T has for R to implement I, but nothing says that of T's Methods", and no `Where` can say it, so the loops can't be split into a helper. luau's Register keeps its loops in one Method, in a `Try`, to take back a failed registration | fb-luau, 0.4.0, 2026-11-29 | where_through.fb | the user's to decide |
+| `fb build` putting a project's own loose files beside the executable, as it does a dynamic library: scpcb-x's modding guide ships in a `modding` folder beside the game, so its release and Steam scripts copy it and refuse a build without it | scpcb-x, 2026-12-12 | scpcb-x's release and Steam build scripts | the user's to decide |
 
 ## fbengine
 
