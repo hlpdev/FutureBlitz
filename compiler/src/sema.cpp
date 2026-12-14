@@ -16844,16 +16844,22 @@ private:
         return { .kind = handler_kind_t::FUNCTION, .types = { m_analysis.error_class } };
     }
 
-    /// "[]" of a T[]: a default that isn't known at compile time, but gives each use a new empty
-    /// array.
-    [[nodiscard]] bool is_empty_array(const expr_id_t id) {
-        const auto* array = std::get_if<array_expr_t>(&m_ast.get(id).node);
-        return array != nullptr && array->elements.empty() && is_array(info(id).converted);
+    /// "[]" of a T[], or "{}" of a Map: a default that isn't known at compile time, but gives each
+    /// use a new empty array or Map.
+    [[nodiscard]] bool is_empty_collection(const expr_id_t id) {
+        const auto& node = m_ast.get(id).node;
+        if (const auto* array = std::get_if<array_expr_t>(&node)) {
+            return array->elements.empty() && is_array(info(id).converted);
+        }
+
+        const auto* map = std::get_if<map_expr_t>(&node);
+        return map != nullptr && map->entries.empty() && m_map != type_id_t::INVALID &&
+               definition_of(info(id).converted) == m_map;
     }
 
     /// A field's default is a parameter default of the constructor its Struct gets, so it must be
-    /// known at compile time, or be "[]". Field defaults are checked in source order with the
-    /// Globals, so they can use Consts declared above the Struct.
+    /// known at compile time, or be "[]" or "{}". Field defaults are checked in source order with
+    /// the Globals, so they can use Consts declared above the Struct.
     void check_field_default(const stmt_id_t id) {
         const auto* node = std::get_if<variable_stmt_t>(&m_ast.get(id).node);
         const std::optional<symbol_id_t> field = m_analysis.stmts[index(id)].symbol;
@@ -16908,7 +16914,7 @@ private:
 
         if (info(value).value) {
             symbol(field).value = info(value).value;
-        } else if (is_empty_array(value)) {
+        } else if (is_empty_collection(value)) {
             symbol(field).empty_default = true;
         } else if (is_own_defaults(value, symbol(field).type)) {
             symbol(field).struct_default = true;
@@ -17029,7 +17035,7 @@ private:
 
             if (info(value).value) {
                 symbol(parameter).value = info(value).value;
-            } else if (is_empty_array(value)) {
+            } else if (is_empty_collection(value)) {
                 symbol(parameter).empty_default = true;
             } else if (info(value).type != type_id_t::INVALID) {
                 error(span_of(value), "a default value must be known at compile time");
@@ -17190,7 +17196,7 @@ private:
                  type = base_of(type)) {
                 for (const symbol_id_t member :
                      symbol(m_declared_types.at(definition_of(type))).members) {
-                    // "[]" gives a T[] field its value.
+                    // "[]" gives a T[] field its value, and "{}" a Map one.
                     if (symbol(member).kind == symbol_kind_t::FIELD &&
                         !m_analysis.types.has_zero(symbol(member).type) &&
                         !symbol(member).empty_default && !symbol(member).struct_default) {

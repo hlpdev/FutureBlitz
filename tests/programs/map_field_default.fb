@@ -1,0 +1,48 @@
+// A Map Field or parameter whose default is "{}", as a T[]'s can be "[]": each object, value,
+// and call gets a new empty Map of its own, in a Class, a Struct, and a generic type, and Load
+// leaves a Map the data doesn't have at it.
+
+Import std.core
+Import std.collections
+
+Class Tracker
+    Field Seen: Map<String, Int> = {}
+    Field Name: String = "tracker"
+End Class
+
+Struct Counts
+    Field ByName: Map<String, Int> = {}
+    Field Total: Int
+End Struct
+
+Class Box<T: Hashable>
+    Field Marks: Map<T, Bool> = {}
+End Class
+
+Function Added(into: Map<String, Int> = {}): Int
+    into["one"] = 1
+    Return into.Count
+End Function
+
+Local first = Tracker()
+Local second = Tracker()
+first.Seen["door"] = 2
+Print("{first.Seen.Count} {second.Seen.Count} {second.Name}")
+
+Local a = Counts()
+Local b = Counts(Total: 3)
+a.ByName["key"] = 1
+Print("{a.ByName.Count} {b.ByName.Count} {b.Total}")
+
+Local box = Box<Int>()
+box.Marks[7] = True
+Print("{box.Marks.Count} {Box<String>().Marks.Count}")
+
+Print("{Added()} {Added()}")
+Local kept: Map<String, Int> = { "two": 2 }
+Print("{Added(kept)} {kept.Count}")
+
+Local object = Value.Object()
+object["Total"] = Value(5)
+Local loaded = Try Load<Counts>(object)
+Print("{loaded.ByName.Count} {loaded.Total}")

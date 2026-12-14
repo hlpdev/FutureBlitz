@@ -28,7 +28,8 @@ Function Sum(nums: Int...): Int                 // variadic; nums is Int[]
 ```
 
 - Parameters are read-only inside the function. To change one, copy it into a `Local`.
-- Default values must be known at compile time.
+- Default values must be known at compile time, but for `[]` and `{}`, which give each call a
+  new empty array or Map.
 
 ### Variadic parameters
 

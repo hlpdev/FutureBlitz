@@ -312,7 +312,8 @@ collection.
   keys' and the values' common types, as in an array literal. `{}` needs a type from where it's
   used, like `Local m: Map<String, Int> = {}`, or in an `Extend Map<K, V>`, `Local m: Map<K, V> =
   {}`. Each entry goes to the Map's `Add`, in order, so
-  a repeated key keeps its last value.
+  a repeated key keeps its last value. A Map has no zero, but `{}` is a default anywhere, as `[]`
+  is an array's: each use gets a new empty Map.
 - `For key, value In map` takes each entry apart; `For entry In map` gives each as a tuple.
 - `map[key]` of a key that isn't there panics where it's read, unless the Map was made with a
   default, as `Map<String, Int>(default: 0)` is, which `[]` gives without adding the key, so

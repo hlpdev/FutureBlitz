@@ -12,6 +12,12 @@ them while each was built. Newest first.
   `<name>.tests`, with what it imports, and no lowering, since only its own code is analyzed. A
   CLI test checks a test that imports a helper beside it, finds another test's error, and refuses
   `--show mir`.
+- **`{}` as a default** (the user's decision, 2026-12-14): a Map Field's or parameter's default
+  can be `{}`, which gives each object, value, or call a new empty Map, as `[]` gives an array,
+  so a Class needn't set one in New. `is_empty_collection` marks it `empty_default`, as `[]`, so
+  Load and a required Field's check take it as a default too, and `default_of` lowers it through
+  `new_map`. A Map with entries, a `Map?`'s, and an untyped one are still refused. A sema test and
+  map_field_default.fb, of a Class, a Struct, a generic Class, a parameter, and Load.
 
 ## 1.5.1
 

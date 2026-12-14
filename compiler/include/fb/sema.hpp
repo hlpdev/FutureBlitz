@@ -159,7 +159,8 @@ struct symbol_t {
     /// A Class's New that doesn't start with Super.New: the New of the Class it extends that
     /// runs first, without arguments.
     std::optional<symbol_id_t> base_new;
-    /// A parameter or field whose default is "[]", which gives each use a new empty array.
+    /// A parameter or field whose default is "[]" or "{}", which gives each use a new empty array
+    /// or Map.
     bool empty_default = false;
     /// A Field whose default is its Struct type's own, written "T()": the New a Struct without one
     /// gets, with no arguments, which gives each use T's Fields at their defaults.

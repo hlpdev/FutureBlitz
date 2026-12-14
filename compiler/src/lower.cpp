@@ -3230,7 +3230,7 @@ private:
     }
 
     /// A parameter's or field's default: its value known at compile time, a new empty array for
-    /// "[]", its Struct type's own defaults for "T()", or else its type's zero.
+    /// "[]" or Map for "{}", its Struct type's own defaults for "T()", or else its type's zero.
     operand_t default_of(const symbol_t& symbol, const type_id_t type) {
         if (symbol.value) {
             const_value_t value = *symbol.value;
@@ -3238,8 +3238,12 @@ private:
             return value;
         }
 
-        if (symbol.empty_default) {
+        if (symbol.empty_default && is_array(type)) {
             return temporary(array_t{ .type = type }, type, true);
+        }
+
+        if (symbol.empty_default) {
+            return new_map(type, symbol.span);
         }
 
         if (symbol.struct_default) {
@@ -6379,13 +6383,18 @@ private:
     /// A new Map of the type of `id`, a Map literal or an EmbedFolder, which its New() sets up,
     /// as Map() would.
     operand_t new_map(const expr_id_t id) {
-        const type_id_t type = expr_type(id);
+        return new_map(expr_type(id), span_of(id));
+    }
+
+    /// A new Map of `type`, which its New() sets up, as Map() would: a Map literal's, or an empty
+    /// one a "{}" default gives.
+    operand_t new_map(const type_id_t type, const span_t span) {
         const operand_t map = new_object(type);
         const symbol_id_t declared = m_declared_types.at(definition_of(type));
         for (const symbol_id_t member : m_analysis.symbol(declared).members) {
             const symbol_t& found = m_analysis.symbol(member);
             if (found.kind == symbol_kind_t::CONSTRUCTOR && found.parameters.empty()) {
-                set_up(member, as_place(map), {}, span_of(id));
+                set_up(member, as_place(map), {}, span);
                 break;
             }
         }

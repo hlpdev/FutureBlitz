@@ -9590,6 +9590,23 @@ TEST_CASE("a generic type's field default can name its type parameters", "[sema]
           errors_t{ "Map<T, Bool>(): a field's default must be known at compile time" });
 }
 
+TEST_CASE("a Map Field's or parameter's default can be an empty Map", "[sema]") {
+    // "{}" gives each use a new empty Map, as "[]" does an array, in a generic type too.
+    const std::string imports = "Import std.core\nImport std.collections\n";
+    CHECK(errors_of(imports + "Class C\n    Field M: Map<String, Int> = {}\nEnd Class\n"
+                              "Struct S<T: Hashable>\n    Field M: Map<T, Bool> = {}\nEnd Struct\n"
+                              "Function F(m: Map<String, Int> = {}): Int => m.Count")
+              .empty());
+    // Not one with entries, nor a T?'s, and without a type it has none.
+    CHECK(errors_of(imports + "Class C\n    Field M: Map<String, Int> = { \"a\": 1 }\n"
+                              "    Field N: Map<String, Int>? = {}\nEnd Class") ==
+          errors_t{ "{ \"a\": 1 }: a field's default must be known at compile time",
+                    "{}: a field's default must be known at compile time" });
+    CHECK(errors_of(imports + "Class C\n    Field M = {}\nEnd Class") ==
+          errors_t{ "{}: an empty Map needs a type from where it's used, like 'Local m: "
+                    "Map<String, Int> = {}'" });
+}
+
 TEST_CASE("an integer's Wrapping and Checked Methods say what overflow does", "[sema]") {
     CHECK(probe("Local x = (250 As Byte).WrappingAdd(10)") == "UInt8 4");
     CHECK(probe("Local x = (-128 As Int8).WrappingNegate()") == "Int8 -128");
