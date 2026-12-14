@@ -30,7 +30,6 @@ given release. Or with a package manager:
 
 | | |
 |---|---|
-| winget | `winget install FutureBlitz.FutureBlitz` |
 | Homebrew (macOS and Linux) | `brew install hlpdev/tap/futureblitz` |
 | apt (Ubuntu and Debian) | below |
 | dnf (Fedora) | below |

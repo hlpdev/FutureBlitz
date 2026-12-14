@@ -25,12 +25,13 @@ other people can install and use every day in an editor. Step 0 settled what was
    Debian 10). libstdc++ and libgcc stay static, as today.
 7. **Releases go to GitHub Releases** as archives with install scripts, as MSI, setup.exe, .pkg,
    .deb, and .rpm installers, and as the VS Code extension's .vsix; from there, when the user
-   says, to winget, a Homebrew tap, apt and dnf repositories on dl.futureblitz.dev, and the
-   Marketplace and Open VSX (the user, 2026-10-30). Self-update waits for M10.
+   says, to a Homebrew tap, apt and dnf repositories on dl.futureblitz.dev, and the
+   Marketplace and Open VSX (the user, 2026-10-30; winget dropped, 2026-12-14). Self-update
+   waits for M10.
 8. **Windows is signed, macOS isn't.** Every executable and DLL a release installs (LLVM's lld,
    LLVM-C, and libclang too), the MSI, and setup.exe are signed with Azure Artifact Signing once its
-   secrets are set (the user, 2026-10-30; every DLL, 2026-11-01, after winget's Defender check
-   failed on unsigned ones), and only for a release's tag, never a run by hand. macOS stays
+   secrets are set (the user, 2026-10-30; every DLL, 2026-11-01, after a Defender check failed
+   on unsigned ones), and only for a release's tag, never a run by hand. macOS stays
    unsigned: the install script and Homebrew download with curl, which Gatekeeper doesn't stop.
 9. **Stack traces from fb's own table**, in every binary, debug and release, so a player's
    crash names its lines with no debug files shipped.
@@ -86,14 +87,14 @@ other people can install and use every day in an editor. Step 0 settled what was
   v<version> tag is that tag's, and drafts its release too. Each install's test, by script,
   MSI, setup.exe, .pkg, Homebrew, .deb, and .rpm, checks `fb --version` says it.
 - **One sentence** describes FutureBlitz in every package manager, the .deb and .rpm's summary,
-  winget's, Homebrew's, and the .vsix's: "A compiled, general-purpose language with BASIC's
+  Homebrew's, and the .vsix's: "A compiled, general-purpose language with BASIC's
   readability and native speed." (tools/release/packages.py's `SUMMARY`, which a test keeps
   the same everywhere).
 - **What a release has**: for each target its archive; on Windows the MSI and
   `futureblitz-<version>-windows-x64-setup.exe`; on macOS the .pkg; on Linux
   `futureblitz_<version>-1_<amd64|arm64>.deb` and `futureblitz-<version>-1.<x86_64|aarch64>.rpm`;
   `futureblitz-<version>.vsix`; install.sh and install.ps1; and SHA256SUMS, every other file's
-  hash, as sha256sum writes it, which publish.yml makes winget's manifests and the formula from.
+  hash, as sha256sum writes it, which publish.yml makes the formula from.
 - What fb itself needs: Windows 10 or newer (x64, which arm64 Windows runs too), Ubuntu 22.04 or
   newer, or another Linux with glibc 2.35, and macOS 15 or newer (the user, 2026-10-29). The
   programs it builds run on glibc 2.28, and on the macOS fb runs on.
@@ -133,8 +134,7 @@ other people can install and use every day in an editor. Step 0 settled what was
 - The MSI (WiX 5, tools/install/futureblitz.wxs) installs the same folder for the user alone,
   in %USERPROFILE%\.futureblitz with its bin on the user's PATH, and uninstalls both; a newer one
   replaces an older one. Each version's ProductCode is its own, a UUID made from the version
-  (`tools/release/packages.py product-code`), which the build checks the MSI has, so winget's
-  manifest knows it without reading the MSI. setup.exe (tools/install/bundle.wxs) is a WiX Burn
+  (`tools/release/packages.py product-code`), which the build checks the MSI has. setup.exe (tools/install/bundle.wxs) is a WiX Burn
   bundle around it, with WiX's standard window, which links the license, and installs the MSI
   the same way; `/quiet` installs it with no window, and `/uninstall` takes it away. The .pkg
   (pkgbuild) installs it for every user in /usr/local/futureblitz, with
@@ -200,21 +200,12 @@ other people can install and use every day in an editor. Step 0 settled what was
 ### Package managers
 
 .github/workflows/publish.yml sends a **published** release to each package manager ticked in
-its dispatch, never on its own: `gh workflow run publish.yml -f version=1.0.0 -f winget=true -f
-homebrew=true -f linux=true -f vscode=true -f discord=true`. Each job takes the release's files from its GitHub
+its dispatch, never on its own: `gh workflow run publish.yml -f version=1.0.0 -f homebrew=true -f
+linux=true -f vscode=true -f discord=true`. Each job takes the release's files from its GitHub
 Release, checked against SHA256SUMS. docs/release-setup.md has the accounts, keys, and secrets,
 made once, and its launch checklist, whose tools/release/launch_check.py checks a published
-release has every file, signed installers, winget's manifest, and the tap's formula at its
-version.
+release has every file, signed installers, and the tap's formula at its version.
 
-- **winget**: tools/release/packages.py makes FutureBlitz.FutureBlitz's manifests (schema
-  1.10.0: the version's, the installer's, and en-US's) from SHA256SUMS: the MSI, `wix`, for the
-  user, x64 (which arm64 Windows runs), with its ProductCode and UpgradeCode, and its Commands.
-  The job brings the fork (WINGET_FORK, hlpdev/winget-pkgs) up to microsoft/winget-pkgs, puts
-  them in `manifests/f/FutureBlitz/FutureBlitz/<version>/` on a branch of it through GitHub's
-  API, and opens the pull request, with WINGET_TOKEN. Then `winget install FutureBlitz.FutureBlitz`.
-  release.yml makes them for each release's MSI too, which winget validates where the runner
-  has it.
 - **Homebrew**: packages.py makes futureblitz.rb from SHA256SUMS, for macOS' two archives (macOS
   15 and newer) and Linux's two: it installs the release's folder into libexec, links fb,
   fb-lsp, and fb-bindgen into bin, and its test block runs `fb --version` and builds and runs

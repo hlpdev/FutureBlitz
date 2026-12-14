@@ -1,8 +1,8 @@
 # Builds fb's release for each target, installs each on a fresh machine with its install script
 # and installer, and builds and runs `fb new`'s package there; for a pushed v<version> tag, makes a
 # draft GitHub Release of them, which is published by hand. docs/tooling.md's Releases says what
-# a release is, and publish.yml sends a published one to winget, Homebrew, apt and dnf, and the
-# VS Code Marketplace and Open VSX.
+# a release is, and publish.yml sends a published one to Homebrew, apt and dnf, and the VS Code
+# Marketplace and Open VSX.
 #
 # The version is the tag's, v1.0.0's 1.0.0, or CMakeLists.txt's for a dispatch on a branch.
 #
@@ -263,7 +263,7 @@ jobs:
           fi
 
       # Every executable and DLL in the release's folder, LLVM's too, so nothing it puts on a
-      # machine is unsigned, which Defender's checks of new files (winget's validation's) go by.
+      # machine is unsigned, which Defender's checks of new files go by.
       - name: Sign the release's executables and DLLs
         if: runner.os == 'Windows' && env.SIGN == 'true'
         uses: azure/artifact-signing-action@v2
@@ -283,7 +283,7 @@ jobs:
           description: FutureBlitz
           description-url: https://futureblitz.dev
 
-      # The MSI's ProductCode is its version's own, which winget's manifest gives too.
+      # The MSI's ProductCode is its version's own.
       - name: Archive and MSI (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -613,26 +613,6 @@ jobs:
           $run = Start-Process $setup -Wait -PassThru -ArgumentList '/uninstall', '/quiet', '/norestart'
           if ($run.ExitCode -ne 0 -or (Test-Path $fb)) { throw "setup.exe didn't uninstall fb" }
 
-      # winget's manifests for this MSI, which winget itself checks, where the runner has it.
-      - name: winget's manifests
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Push-Location dist
-          Get-ChildItem *.msi | ForEach-Object {
-            "$((Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
-          } | Set-Content -Encoding ascii "$env:RUNNER_TEMP\SHA256SUMS"
-          Pop-Location
-          python tools/release/packages.py winget $env:VERSION "$env:RUNNER_TEMP\SHA256SUMS" winget
-          if ($LASTEXITCODE -ne 0) { throw "packages.py failed" }
-          Get-Content winget\*.yaml
-          if (Get-Command winget -ErrorAction SilentlyContinue) {
-            winget validate --manifest winget
-            if ($LASTEXITCODE -ne 0) { throw "winget refused the manifests" }
-          } else {
-            "::warning::The runner has no winget, so its manifests weren't validated"
-          }
-
       # Homebrew's formula for this archive, from a tap of the test's own, and its test block,
       # before the steps below cut PATH and HOME down. The other targets' archives aren't here,
       # so their hashes are stand-ins.
@@ -902,7 +882,7 @@ jobs:
           if-no-files-found: error
 
   # A draft, for a pushed tag only, which is published by hand, with SHA256SUMS, from which
-  # publish.yml makes winget's manifests and the formula; they're made here too, to check them.
+  # publish.yml makes Homebrew's formula; it's made here too, to check it.
   release:
     name: draft release
     needs: [version, build, test, glibc, rpm, vscode]
@@ -927,7 +907,6 @@ jobs:
           cp tools/install/install.sh tools/install/install.ps1 dist/
           (cd dist && sha256sum -- * > SHA256SUMS)
           cat dist/SHA256SUMS
-          python3 tools/release/packages.py winget "$VERSION" dist/SHA256SUMS channels/winget
           python3 tools/release/packages.py homebrew "$VERSION" dist/SHA256SUMS channels/futureblitz.rb
           ruby -c channels/futureblitz.rb
 

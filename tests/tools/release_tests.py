@@ -1,4 +1,4 @@
-"""tools/release's tests: winget's manifests and Homebrew's formula from a release's SHA256SUMS,
+"""tools/release's tests: Homebrew's formula from a release's SHA256SUMS,
 the MSI's ProductCode, and the apt repository repo.py makes from fake .debs, signed with a key
 made for the test, which gpgv checks as apt does; with nfpm, the .deb nfpm.yaml makes; and
 launch_check.py on a fake published release. ctest runs them; gpg comes from PATH, or Git's on
@@ -110,10 +110,6 @@ class PackagesTests(unittest.TestCase):
             with self.assertRaises(packages.ReleaseError):
                 packages.product_code(bad)
 
-    def test_the_upgrade_code_is_the_msis(self) -> None:
-        wxs = (ROOT / "tools" / "install" / "futureblitz.wxs").read_text(encoding="utf-8")
-        self.assertIn(f'UpgradeCode="{packages.upgrade_code()}"', wxs)
-
     def test_sha256sum_marks_binary_files_with_a_star(self) -> None:
         sums = self.folder / "starred"
         sums.write_text(f"{'AB' * 32} *one.zip\n\n{'cd' * 32}  two words.tar.gz\n")
@@ -122,29 +118,6 @@ class PackagesTests(unittest.TestCase):
         sums.write_text("not a hash  one.zip\n")
         with self.assertRaisesRegex(packages.ReleaseError, "starred:1"):
             packages.read_sums(sums)
-
-    def test_winget_installs_the_msi_for_the_user(self) -> None:
-        base = packages.url_base("1.0.0", None)
-        manifests = packages.winget("1.0.0", self.sums, base)
-        self.assertEqual(sorted(manifests), [
-            "FutureBlitz.FutureBlitz.installer.yaml",
-            "FutureBlitz.FutureBlitz.locale.en-US.yaml",
-            "FutureBlitz.FutureBlitz.yaml",
-        ])
-        for text in manifests.values():
-            self.assertIn("PackageIdentifier: FutureBlitz.FutureBlitz\nPackageVersion: 1.0.0\n", text)
-            self.assertIn("ManifestVersion: 1.10.0\n", text)
-            self.assertNotIn("\t", text)
-        installer = manifests["FutureBlitz.FutureBlitz.installer.yaml"]
-        msi = "futureblitz-1.0.0-windows-x64.msi"
-        self.assertIn(f"  InstallerUrl: https://github.com/hlpdev/FutureBlitz/releases/download/"
-                      f"v1.0.0/{msi}\n", installer)
-        self.assertIn(f"  InstallerSha256: {self.sums[msi].upper()}\n", installer)
-        self.assertIn(f"ProductCode: '{{{packages.product_code('1.0.0')}}}'\n", installer)
-        self.assertIn("InstallerType: wix\nScope: user\n", installer)
-        locale = manifests["FutureBlitz.FutureBlitz.locale.en-US.yaml"]
-        self.assertIn("License: Apache-2.0\n", locale)
-        self.assertIn("ManifestType: defaultLocale\n", locale)
 
     def test_the_formula_takes_each_targets_archive(self) -> None:
         formula = packages.homebrew("1.0.0", self.sums,
@@ -178,9 +151,6 @@ class PackagesTests(unittest.TestCase):
 
     def test_the_script_writes_them(self) -> None:
         sums = str(self.folder / "SHA256SUMS")
-        winget = self.folder / "winget"
-        self.assertEqual(self.run_script("winget", "v1.0.0", sums, str(winget)).returncode, 0)
-        self.assertEqual(len(list(winget.glob("*.yaml"))), 3)
         formula = self.folder / "tap" / "futureblitz.rb"
         self.assertEqual(self.run_script("homebrew", "1.0.0", sums, str(formula)).returncode, 0)
         self.assertIn('sha256 "', formula.read_text())
@@ -193,10 +163,6 @@ class PackagesTests(unittest.TestCase):
     def test_every_package_describes_futureblitz_in_one_sentence(self) -> None:
         sentence = "A compiled, general-purpose language with BASIC's readability and native speed."
         self.assertEqual(packages.SUMMARY, sentence)
-        locale = packages.winget("1.0.0", self.sums, packages.url_base("1.0.0", None))[
-            "FutureBlitz.FutureBlitz.locale.en-US.yaml"]
-        self.assertIn(f"ShortDescription: {sentence}\n", locale)
-        self.assertIn(f"Description: {sentence} This installs fb", locale)
         formula = packages.homebrew("1.0.0", self.sums, packages.url_base("1.0.0", None))
         self.assertIn(f'  desc "{sentence}"\n', formula)
         nfpm = (RELEASE / "nfpm.yaml").read_text(encoding="utf-8")
@@ -204,7 +170,7 @@ class PackagesTests(unittest.TestCase):
         self.assertIn(f"  summary: {sentence}\n", nfpm)
         vscode = (ROOT / "editors" / "vscode" / "package.json").read_text(encoding="utf-8")
         self.assertIn(f'"description": "{sentence} ', vscode)
-        for text in (locale, formula, nfpm):
+        for text in (formula, nfpm):
             self.assertNotIn("Blitz3D", text)
 
     def test_the_maintainer_is_a_name_and_an_email_address(self) -> None:
@@ -214,9 +180,9 @@ class PackagesTests(unittest.TestCase):
 
     def test_a_release_without_a_file_is_refused(self) -> None:
         sums = str(self.folder / "SHA256SUMS")
-        refused = self.run_script("winget", "1.0.1", sums, str(self.folder / "out"))
+        refused = self.run_script("homebrew", "1.0.1", sums, str(self.folder / "out.rb"))
         self.assertEqual(refused.returncode, 1)
-        self.assertIn("SHA256SUMS has no futureblitz-1.0.1-windows-x64.msi", refused.stderr)
+        self.assertIn("SHA256SUMS has no futureblitz-1.0.1-macos-arm64.tar.gz", refused.stderr)
         refused = self.run_script("homebrew", "1.0", sums, str(self.folder / "f.rb"))
         self.assertEqual(refused.returncode, 1)
         self.assertIn("three numbers", refused.stderr)
@@ -252,14 +218,8 @@ class LaunchCheckTests(unittest.TestCase):
         self.files[self.assets["SHA256SUMS"]] = "".join(
             f"{sha}  {name}\n" for name, sha in sums.items()).encode()
         base = packages.url_base(self.version, None)
-        installer = packages.winget(self.version, sums, base)[
-            f"{packages.WINGET_ID}.installer.yaml"]
-        self.winget = (f"https://raw.githubusercontent.com/microsoft/winget-pkgs/master/manifests/"
-                       f"f/FutureBlitz/FutureBlitz/{self.version}/{packages.WINGET_ID}"
-                       ".installer.yaml")
         self.formula = ("https://raw.githubusercontent.com/hlpdev/homebrew-tap/HEAD/Formula/"
                         "futureblitz.rb")
-        self.files[self.winget] = installer.encode()
         self.files[self.formula] = packages.homebrew(self.version, sums, base).encode()
         self.site = f"{launch_check.SITE}/download/"
         self.files[self.site] = f"<h1>Download</h1><p>FutureBlitz {self.version} is fb</p>".encode()
@@ -325,18 +285,14 @@ class LaunchCheckTests(unittest.TestCase):
         self.assertEqual(self.problems()["futureblitz-1.2.3-windows-x64-setup.exe's signature"],
                          "it isn't the file SHA256SUMS names")
 
-    def test_winget_and_the_tap_have_to_be_at_the_version(self) -> None:
-        del self.files[self.winget]
+    def test_the_tap_has_to_be_at_the_version(self) -> None:
         self.files[self.formula] = self.files[self.formula].replace(b'version "1.2.3"',
                                                                     b'version "1.2.2"')
         self.assertEqual(self.problems(), {
-            "winget's manifest": "microsoft/winget-pkgs has no 1.2.3",
             "the Homebrew formula": "hlpdev/homebrew-tap's formula isn't at 1.2.3",
         })
-        self.files[self.winget] = b"InstallerSha256: 00\n"
         del self.files[self.formula]
         self.assertEqual(self.problems(), {
-            "winget's manifest": "its InstallerSha256 isn't futureblitz-1.2.3-windows-x64.msi's",
             "the Homebrew formula": "hlpdev/homebrew-tap has no Formula/futureblitz.rb",
         })
 

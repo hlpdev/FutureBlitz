@@ -5,6 +5,12 @@ them while each was built. Newest first.
 
 ## After 1.5.1
 
+- **winget dropped** (the user, 2026-12-14): its moderators never reviewed 1.2.2's pull request,
+  microsoft/winget-pkgs#468983, open since 2026-11-02, so it's closed and FutureBlitz isn't in
+  winget. publish.yml has no winget job, release.yml no longer makes and validates manifests,
+  packages.py no longer writes them, and the launch check no longer looks for one; their tests,
+  README's table, and the release docs and skill went with them. Windows installs with
+  install.ps1, setup.exe, or the MSI, as futureblitz.dev's download page says.
 - **`fb check` on a test file**: a file of a package's tests/ folder was checked as the package's
   main file, so scpcb-x's tests/server_test.fb was refused its `Import scpcb_x.tests.events`,
   which fb test builds, and a test couldn't be checked before a run. `fb check` now checks such a

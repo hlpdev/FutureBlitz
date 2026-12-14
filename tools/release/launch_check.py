@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that a published release has what the download page promises: every file release.yml
-makes, each as SHA256SUMS has it; a valid Authenticode signature on setup.exe and the MSI; winget's
-manifest of the version in microsoft/winget-pkgs; the Homebrew tap's formula at the version;
+makes, each as SHA256SUMS has it; a valid Authenticode signature on setup.exe and the MSI; the
+Homebrew tap's formula at the version;
 futureblitz.dev's download page at the version; and apt's and dnf's repositories on
 dl.futureblitz.dev with it. docs/release-setup.md's launch checklist runs it once publish.yml is
 done and production's site is deployed.
@@ -147,17 +147,6 @@ def check(version: str, source: Source, signature: Callable[[Path], tuple[bool, 
             valid, said = signature(path)
             results.append((f"{name}'s signature",
                             None if valid else f"it isn't validly signed: {said}"))
-
-    msi = f"futureblitz-{version}-windows-x64.msi"
-    winget = (f"https://raw.githubusercontent.com/microsoft/winget-pkgs/master/manifests/f/"
-              f"FutureBlitz/FutureBlitz/{version}/{packages.WINGET_ID}.installer.yaml")
-    manifest = source.fetch(winget)
-    if manifest is None:
-        results.append(("winget's manifest", f"microsoft/winget-pkgs has no {version}"))
-    elif msi in sums and f"InstallerSha256: {sums[msi].upper()}" not in manifest.decode():
-        results.append(("winget's manifest", f"its InstallerSha256 isn't {msi}'s"))
-    else:
-        results.append(("winget's manifest", None))
 
     formula = source.fetch(f"https://raw.githubusercontent.com/{tap}/HEAD/Formula/futureblitz.rb")
     if formula is None:

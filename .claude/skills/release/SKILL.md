@@ -20,7 +20,7 @@ the user reviews, word for word, everything the release will say (the user, 2026
 - docs/history.md's entry;
 - the Discord post, exactly as publish.yml's discord job will write it (its first paragraph is
   the notes');
-- anything else that goes out with it: the winget pull request's text, a site page or post.
+- anything else that goes out with it: a site page or post.
 
 Show them in one message, as files the user can open, and change them as the user says. A yes
 to the release covers only the text the user saw; if it changes after, show it again.
@@ -71,10 +71,9 @@ vV`, after the user's yes), and start release.yml again.
 - Publish it: `gh release edit vV --draft=false --latest`.
 - Every channel:
   ```bash
-  gh workflow run publish.yml --ref master -f version=V -f winget=true -f homebrew=true -f linux=true -f vscode=true -f discord=true
+  gh workflow run publish.yml --ref master -f version=V -f homebrew=true -f linux=true -f vscode=true -f discord=true
   ```
-  and wait for it as above. Its winget job opens a pull request to microsoft/winget-pkgs; note
-  its link (`gh pr list -R microsoft/winget-pkgs --author hlpdev`).
+  and wait for it as above.
 
 ## 4. futureblitz.dev
 
@@ -108,9 +107,8 @@ commands for building, checking, and deploying.
 python tools/release/launch_check.py V
 ```
 
-Every line passes but winget's while its pull request waits for Microsoft's moderators; run it
-again once it's merged. It checks the release's files, SHA256SUMS, the installers' signatures,
-winget, Homebrew, futureblitz.dev's download page, and apt's and dnf's repositories.
+Every line passes. It checks the release's files, SHA256SUMS, the installers' signatures,
+Homebrew, futureblitz.dev's download page, and apt's and dnf's repositories.
 
 ## 6. What depends on fb's version
 
@@ -121,5 +119,5 @@ winget, Homebrew, futureblitz.dev's download page, and apt's and dnf's repositor
 
 ## 7. The report
 
-The release's link, each channel's state, the winget pull request, the launch check's output,
+The release's link, each channel's state, the launch check's output,
 and anything left for the user.

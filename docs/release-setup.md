@@ -1,8 +1,8 @@
 # Release setup
 
 What the user does once, so releases are signed and reach every package manager: the signing key
-for the Linux repositories, the Homebrew tap, Azure's code signing, the winget fork, the VS Code
-Marketplace and Open VSX, and the R2 bucket. docs/tooling.md's Releases says what each is for;
+for the Linux repositories, the Homebrew tap, Azure's code signing, the VS Code Marketplace and
+Open VSX, and the R2 bucket. docs/tooling.md's Releases says what each is for;
 release.yml makes the release, and publish.yml sends a published one on.
 
 Every secret and variable goes in hlpdev/FutureBlitz, set with `gh` (or in Settings > Secrets and
@@ -26,8 +26,6 @@ gh variable set NAME -R hlpdev/FutureBlitz --body value
 | `AZURE_SIGNING_ENDPOINT` | variable | release.yml | Windows signing |
 | `AZURE_SIGNING_ACCOUNT` | variable | release.yml | Windows signing |
 | `AZURE_SIGNING_PROFILE` | variable | release.yml | Windows signing |
-| `WINGET_TOKEN` | secret | publish.yml | the pull request to microsoft/winget-pkgs |
-| `WINGET_FORK` | variable, optional | publish.yml | the fork, `hlpdev/winget-pkgs` by default |
 | `VSCE_PAT` | secret | publish.yml | the VS Code Marketplace |
 | `OVSX_PAT` | secret | publish.yml | Open VSX |
 | `R2_ACCOUNT_ID` | secret | publish.yml | R2's endpoint |
@@ -137,25 +135,6 @@ certificate profile in steps 5 and 6.
 The client secret expires (2 years above); a new one is the `az ad app credential reset` line
 again, with `app` set to the app's ID.
 
-## The winget fork
-
-publish.yml opens the pull request to microsoft/winget-pkgs from a fork of it:
-
-```sh
-gh repo fork microsoft/winget-pkgs --clone=false
-```
-
-Then a **classic** token, as a fine-grained one can't open a pull request on a repo you don't
-own: GitHub > Settings > Developer settings > Personal access tokens > Tokens (classic) >
-Generate new token, with the `public_repo` scope.
-
-```sh
-gh secret set WINGET_TOKEN -R hlpdev/FutureBlitz
-```
-
-The first pull request has Microsoft's CLA bot ask you to agree to its CLA, in a comment, once;
-winget-pkgs' moderators review a new package before it merges.
-
 ## The VS Code Marketplace and Open VSX
 
 The extension's publisher, in editors/vscode/package.json, is `futureblitz`; the Marketplace's
@@ -212,15 +191,15 @@ from tools/install/, with `Content-Type: text/plain; charset=utf-8`.
 ## Before the first release
 
 The download page says, as of the first release, that the Windows installers are signed, that
-winget and Homebrew are the recommended ways to install, and that apt and dnf install from
-dl.futureblitz.dev. Each is true once its part above is done:
+install.ps1, the installers, and Homebrew are the recommended ways to install, and that apt and
+dnf install from dl.futureblitz.dev. Each is true once its part above is done:
 
 - [ ] `gh secret list -R hlpdev/FutureBlitz` shows REPO_SIGNING_KEY, HOMEBREW_TAP_TOKEN,
-  AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, WINGET_TOKEN, VSCE_PAT, OVSX_PAT,
+  AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, VSCE_PAT, OVSX_PAT,
   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, and R2_SECRET_ACCESS_KEY.
 - [ ] `gh variable list -R hlpdev/FutureBlitz` shows AZURE_SIGNING_ENDPOINT,
   AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE, and R2_BUCKET.
-- [ ] `gh repo view hlpdev/homebrew-tap` and `gh repo view hlpdev/winget-pkgs` find each.
+- [ ] `gh repo view hlpdev/homebrew-tap` finds it.
 - [ ] Azure's identity validation is approved, and the certificate profile made with it.
 - [ ] `curl -fsSI https://dl.futureblitz.dev/apt/dists/stable/InRelease` answers, after publish.yml's
   first linux job.
@@ -235,8 +214,8 @@ The release skill, .claude/skills/release/SKILL.md, is these steps with their co
    `[skip ci]` starts nothing, as GitHub skips its push; then start it on the tag, which does
    the same: `gh workflow run release.yml --ref v1.0.0`.
 2. Check the draft, then publish it.
-3. `gh workflow run publish.yml -f version=1.0.0 -f winget=true -f homebrew=true -f linux=true -f
-   vscode=true -f discord=true`, or only some of them; discord posts last, once the others
+3. `gh workflow run publish.yml -f version=1.0.0 -f homebrew=true -f linux=true -f vscode=true -f
+   discord=true`, or only some of them; discord posts last, once the others
    are out.
 4. futureblitz.dev at the version: futureblitz-web's `production` branch is what production
    serves, the docs of the newest release, while master, which staging serves, follows
@@ -244,12 +223,10 @@ The release skill, .claude/skills/release/SKILL.md, is these steps with their co
    records production's outputs with the release's fb; a release with new features moves
    `production` to master, synced to the release's tag. Then production's build and deploy, as
    apps/site/README.md's Deploying says.
-5. Once winget-pkgs has merged the pull request (a new package waits for its moderators), the
-   launch check: `python tools/release/launch_check.py 1.0.0`. It checks the published release
+5. The launch check: `python tools/release/launch_check.py 1.0.0`. It checks the published release
    has every file docs/tooling.md's Releases lists, each in its SHA256SUMS, that setup.exe and
    the MSI have valid Authenticode signatures (with PowerShell on Windows, or osslsigncode
-   elsewhere), that microsoft/winget-pkgs has the version's manifest with the MSI's hash, that
-   the tap's formula is at the version, with each archive's hash, that futureblitz.dev's
+   elsewhere), that the tap's formula is at the version, with each archive's hash, that futureblitz.dev's
    download page is at the version, and that apt's and dnf's repositories have it for both of
    Linux's CPUs. It prints each check and exits 1 if one fails; the release isn't announced
    until they all pass.

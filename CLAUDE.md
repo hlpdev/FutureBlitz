@@ -37,7 +37,7 @@ M10, packages online, the package manager and the registry, with their milestone
 The site, the package site, and the registry's API are in the private repo hlpdev/futureblitz-web
 (planned page by page in its docs/site-plan.md) and serve staging.futureblitz.dev and
 staging-pkg.futureblitz.dev. v1.0.0 waits on the user's one-time steps in docs/release-setup.md
-and futureblitz-web's READMEs (signing, the tap, winget, the extension's publishers, the apt and
+and futureblitz-web's READMEs (signing, the tap, the extension's publishers, the apt and
 dnf key, R2, production's Cloudflare settings and alerts), then tools/release/launch_check.py, a
 v1.0.0 tag, and production's deploy. The engine is packages built on FutureBlitz, never part of the
 language, compiler, runtime, or std (the user, 2026-10-30): the main scheduler runs at a top-level
