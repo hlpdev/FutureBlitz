@@ -39,7 +39,7 @@ box.Marks[7] = True
 Print("{box.Marks.Count} {Box<String>().Marks.Count}")
 
 Print("{Added()} {Added()}")
-Local kept: Map<String, Int> = { "two": 2 }
+Local kept: Map<String, Int> = {"two": 2}
 Print("{Added(kept)} {kept.Count}")
 
 Local object = Value.Object()
