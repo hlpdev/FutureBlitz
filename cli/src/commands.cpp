@@ -740,9 +740,16 @@ int compile_command(const options_t& options) {
     }
 
     // This only fails when the file can't be read, or a folder isn't a package's, which counts as
-    // bad usage.
+    // bad usage. A file of a package's tests/ folder is checked as fb test compiles it, a module
+    // that imports the package as another package does, with the folder's files it imports.
+    const bool test_file = checking && in_package_tests(*input);
     const std::expected<compilation_t, std::string> compiled =
-        compile_file(*input, options.mode, build_steps_t::RUN, console.statuses());
+        test_file ? check_files({
+                        .files = { *input },
+                        .mode = options.mode,
+                        .build_steps = build_steps_t::RUN,
+                    })
+                  : compile_file(*input, options.mode, build_steps_t::RUN, console.statuses());
     if (!compiled) {
         console.error(compiled.error());
         return usage_exit_code;
@@ -754,6 +761,13 @@ int compile_command(const options_t& options) {
     if (package && package->library && options.command == command_t::RUN) {
         console.error(std::format("{} is a library, with no main file to {}", package->name,
                                   command_name(options.command)));
+        return usage_exit_code;
+    }
+
+    if (test_file && (wants(options, stage_t::MIR) || wants(options, stage_t::LLVM))) {
+        console.error(std::format("{} is one of fb test's modules, with no program of its own to "
+                                  "show as MIR or LLVM IR; its tokens, AST, and types show",
+                                  to_utf8(*input)));
         return usage_exit_code;
     }
 
@@ -794,7 +808,7 @@ int compile_command(const options_t& options) {
 
     // What a library's interface file can't keep, like an Embed in generic code, its build
     // stops at, so checking it finds that too.
-    if (library && checking && package->interface.empty()) {
+    if (library && checking && !test_file && package->interface.empty()) {
         diagnostic_bag_t kept;
         if (!write_interface(compilation, options.mode, kept, "")) {
             for (const diagnostic_t& diagnostic : kept.diagnostics()) {
@@ -805,6 +819,13 @@ int compile_command(const options_t& options) {
             console.error(std::format("{} has {}", name, count(kept.error_count(), "error")));
             return compile_errors_exit_code;
         }
+    }
+
+    // A test file's check analyzes its own code and the declarations of what it imports, which
+    // isn't a whole program to lower.
+    if (test_file) {
+        console.status("Finished", std::format("check in {}", seconds_since(start)));
+        return 0;
     }
 
     // Lowering needs a program without errors, so the MIR and LLVM IR views only print from here.

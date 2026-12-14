@@ -915,6 +915,47 @@ TEST_CASE("fb check reports errors with exit code 1", "[cli]") {
     CHECK(bad.output.contains("bad.fb has 1 error\n"));
 }
 
+TEST_CASE("fb check checks a file of a package's tests/ folder as fb test compiles it", "[cli]") {
+    std::filesystem::remove_all(std::filesystem::path(FB_TEST_OUTPUT) / "tested");
+    write_source("tested/project.toml", "[project]\nname = \"tested\"\nversion = \"0.1.0\"\n");
+    write_source("tested/main.fb", "Import std.core\nPrint(\"main\")\n");
+    write_source("tested/numbers.fb", "Public Function Twice(x: Int): Int => x * 2\n");
+    // A helper whose body the check doesn't analyze, which a whole program's lowering would need.
+    write_source("tested/tests/helpers.fb", "Public Function Four(): Int\n"
+                                            "    Local two = 2\n"
+                                            "    Return two * 2\n"
+                                            "End Function\n");
+    const std::filesystem::path good =
+        write_source("tested/tests/twice_test.fb", "Import std.test\n"
+                                                   "Import tested.numbers\n"
+                                                   "Import tested.tests.helpers\n"
+                                                   "@Test Function TwiceOfTwo()\n"
+                                                   "    Expect(Twice(2) == Four())\n"
+                                                   "End Function\n");
+    const std::filesystem::path bad =
+        write_source("tested/tests/bad_test.fb", "Import tested.tests.helpers\n"
+                                                 "@Test Function Wrong()\n"
+                                                 "    Local s: String = Four()\n"
+                                                 "End Function\n");
+
+    // Its Import of a helper beside it is a test's, which only the package's own files can't make,
+    // and another test's mistake isn't its.
+    const fb::process_result_t checked = fb_run({ "check", fb::to_utf8(good) });
+    INFO(checked.output);
+    CHECK(checked.exit_code == 0);
+    CHECK_FALSE(checked.output.contains("error"));
+
+    // Its own mistakes are found.
+    const fb::process_result_t wrong = fb_run({ "check", fb::to_utf8(bad) });
+    INFO(wrong.output);
+    CHECK(wrong.exit_code == 1);
+    CHECK(wrong.output.contains("bad_test.fb:3:23: error: expected String, found Int32\n"));
+
+    // It isn't a program, so it has no MIR or LLVM IR to show.
+    check_usage_error({ "check", fb::to_utf8(good), "--show", "mir" },
+                      "is one of fb test's modules, with no program of its own");
+}
+
 TEST_CASE("FB_COLUMNS=utf-16 counts diagnostics' columns in UTF-16 code units", "[cli]") {
     // Two U+1F600s before the error take a code point each, and two UTF-16 units each.
     const std::filesystem::path source =

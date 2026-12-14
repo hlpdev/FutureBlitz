@@ -3,6 +3,16 @@
 What each milestone and step added, by name, and each review's fixes, as CLAUDE.md kept
 them while each was built. Newest first.
 
+## After 1.5.1
+
+- **`fb check` on a test file**: a file of a package's tests/ folder was checked as the package's
+  main file, so scpcb-x's tests/server_test.fb was refused its `Import scpcb_x.tests.events`,
+  which fb test builds, and a test couldn't be checked before a run. `fb check` now checks such a
+  file as fb test compiles it, through `check_files()` with `in_package_tests()`: a module of
+  `<name>.tests`, with what it imports, and no lowering, since only its own code is analyzed. A
+  CLI test checks a test that imports a helper beside it, finds another test's error, and refuses
+  `--show mir`.
+
 ## 1.5.1
 
 scpcb-x's three open bugs (2026-12-09).

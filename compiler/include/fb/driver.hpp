@@ -378,6 +378,11 @@ compile_standard_docs(build_mode_t mode = build_mode_t::DEBUG,
 [[nodiscard]] std::optional<std::filesystem::path>
 find_package(const std::filesystem::path& folder);
 
+/// Whether `file` is a .fb file in its package's tests/ folder, one of fb test's modules, which
+/// imports the package as another package does and the folder's other files as its own. A tests/
+/// folder with a project.toml of its own is a package of its own, whose files aren't.
+[[nodiscard]] bool in_package_tests(const std::filesystem::path& file);
+
 /// The standard library's files, from std/ in the source tree, sorted by path: its modules, and
 /// the .proto files of protobuf's well-known types. Each is named like "std/core/error.fb". Fails
 /// when one can't be read.

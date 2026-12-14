@@ -5177,6 +5177,29 @@ std::optional<std::filesystem::path> find_package(const std::filesystem::path& f
     return std::nullopt;
 }
 
+bool in_package_tests(const std::filesystem::path& file) {
+    std::error_code error;
+    if (!disk::is_regular_file(file, error) || folded(to_utf8(file.extension())) != ".fb") {
+        return false;
+    }
+
+    const std::optional<std::filesystem::path> root = find_package(
+        file.has_parent_path() ? file.parent_path() : std::filesystem::current_path(error));
+    if (!root) {
+        return false;
+    }
+
+    const std::filesystem::path tests = *root / "tests";
+    if (!disk::is_directory(tests, error) || is_link(tests) ||
+        disk::exists(tests / "project.toml", error)) {
+        return false;
+    }
+
+    const std::optional<std::filesystem::path> real = disk::real_path(file);
+    const std::optional<std::filesystem::path> folder = disk::real_path(tests);
+    return real && folder && is_under(*real, *folder);
+}
+
 std::expected<std::vector<library_file_t>, std::string> standard_library() {
     const std::filesystem::path& folder = toolchain().std;
     std::vector<std::filesystem::path> paths;

@@ -245,7 +245,9 @@ layout = { path = "../layout", version = "0.4" }    # its folder here, 0.4 once 
   modules only.
 - `fb check`, `build`, and `run` take a `.fb` file, a package's folder, or nothing, for the
   package the current folder is in, from it up. A `.fb` file with a project.toml in its folder or
-  above builds in that package, as its main file. A package's build writes
+  above builds in that package, as its main file; `fb check` on one in the package's tests/
+  folder checks it as `fb test` compiles it, a test module of `<name>.tests` with what it
+  imports (see [09](09-errors.md#tests)). A package's build writes
   `<folder>/build/<name>`, named after the package, or after another main file it was given, with
   the platform's extension, unless `-o` says where. `fb check` on a library checks each of its
   `.fb` files as a module of its own, but not those in its build/ folder, its tests/ folder, in
