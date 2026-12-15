@@ -3,7 +3,9 @@
 What each milestone and step added, by name, and each review's fixes, as CLAUDE.md kept
 them while each was built. Newest first.
 
-## After 1.5.1
+## 1.5.2
+
+Two fixes scpcb-x needed, and winget dropped (2026-12-14).
 
 - **winget dropped** (the user, 2026-12-14): its moderators never reviewed 1.2.2's pull request,
   microsoft/winget-pkgs#468983, open since 2026-11-02, so it's closed and FutureBlitz isn't in
