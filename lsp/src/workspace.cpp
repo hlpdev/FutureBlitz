@@ -5,6 +5,7 @@
 #include "fb/driver.hpp"
 #include "fb/lexer.hpp"
 #include "fb/lsp/protocol.hpp"
+#include "fb/lsp/query.hpp"
 #include "fb/manifest.hpp"
 #include "fb/parser.hpp"
 #include "fb/source.hpp"
@@ -403,25 +404,41 @@ void workspace_t::rewatch() {
 void workspace_t::note_tests(const std::string& key, const std::filesystem::path& path,
                              const std::shared_ptr<const compilation_t>& compilation,
                              const module_t& module) {
-    tests_found_t found{ .path = path, .compilation = compilation };
+    std::shared_ptr<const source_file_t> source =
+        std::make_shared<const source_file_t>(compilation->sources.get(module.file));
+    tests_found_t found{ .path = path, .source = std::move(source) };
     for (const test_function_t& test : compilation->analysis.tests) {
         const symbol_t& function = compilation->analysis.symbol(test.function);
-        if (function.span.file == module.file) {
-            found.tests.emplace_back(std::format("{}.{}", module.name, function.name),
-                                     test.function);
+        if (function.span.file != module.file) {
+            continue;
         }
+
+        span_t whole = function.span;
+        if (function.declaration) {
+            const stmt_t& statement = compilation->ast.get(*function.declaration);
+            whole = {
+                .file = statement.span.file,
+                .begin = declaration_begin(statement),
+                .end = statement.span.end,
+            };
+        }
+
+        found.tests.push_back({
+            .name = std::format("{}.{}", module.name, function.name),
+            .label = std::string(function.name),
+            .span = whole,
+        });
     }
 
     const auto known = m_tests.find(key);
     const bool same =
         known == m_tests.end()
             ? found.tests.empty()
-            : std::ranges::equal(
-                  known->second.tests, found.tests, [&](const auto& before, const auto& now) {
-                      return before.first == now.first &&
-                             known->second.compilation->analysis.symbol(before.second).span.begin ==
-                                 compilation->analysis.symbol(now.second).span.begin;
-                  });
+            : std::ranges::equal(known->second.tests, found.tests,
+                                 [](const test_found_t& before, const test_found_t& now) {
+                                     return before.name == now.name &&
+                                            before.span.begin == now.span.begin;
+                                 });
     m_tests[key] = found;
     if (!same && m_tests_changed) {
         m_tests_changed(found);
@@ -744,9 +761,10 @@ void workspace_t::changed_on_disk(const std::vector<std::filesystem::path>& path
                 m_unit_of.erase(key);
             }
 
-            if (exists) {
+            // Once, though a checkout and back, or a build, changes it again before its turn.
+            if (exists && !std::ranges::contains(m_alone, path)) {
                 m_alone.push_back(path);
-            } else {
+            } else if (!exists) {
                 m_imports.erase(key);
                 m_embeds.erase(key);
                 if (const auto tests = m_tests.find(key); tests != m_tests.end()) {

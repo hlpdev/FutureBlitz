@@ -32,12 +32,21 @@ struct checked_t {
     file_id_t file{};
 };
 
-/// A file's @Test Functions, as a check found them: each one's name, as fb test gives it, and its
-/// symbol in the check.
+/// One @Test Function a check found: its name, as fb test gives it, its own name, and where its
+/// declaration is, from its attributes to its end.
+struct test_found_t {
+    std::string name;
+    std::string label;
+    span_t span;
+};
+
+/// A file's @Test Functions, as a check found them, in the file as the check read it: a copy of
+/// its source, not the check's compilation, which for a file checked on its own is much of its
+/// program, one kept for each test file a git checkout changes.
 struct tests_found_t {
     std::filesystem::path path;
-    std::shared_ptr<const compilation_t> compilation;
-    std::vector<std::pair<std::string, symbol_id_t>> tests;
+    std::shared_ptr<const source_file_t> source;
+    std::vector<test_found_t> tests;
 };
 
 /// What one compilation covers: a package, with its tests/ folder, the standard library, or a

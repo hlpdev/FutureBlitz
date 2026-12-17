@@ -5,7 +5,7 @@ them while each was built. Newest first.
 
 ## After 1.5.2
 
-fb test's output, for scpcb-x (2026-12-17).
+fb test's output, and fb-lsp's memory, for scpcb-x (2026-12-17).
 
 - **Each test's line as it ends** (found-by-projects' "`fb test` saying each test's result as it
   ends"): fb test read the tests' report only once their program ended, so piped to a file it
@@ -28,6 +28,24 @@ fb test's output, for scpcb-x (2026-12-17).
   (2026-10-29), under `output:` with its failure, a worker's and what came before a panic too,
   which the cli test "fb test shows what a failing test printed, and every test's with
   --show-output" checks.
+- **A test file's check kept**: what fb-lsp kept of a file's @Test Functions for the Testing
+  panel held the check that found them, and a test file checked on its own, as each one a git
+  checkout or a build changes is, has a compilation of its own, of much of its program, so one
+  stayed alive for each such file until a check of the whole package came. It keeps a copy of
+  the file's source and each test's name and span (`tests_found_t`, `test_found_t`). And a file
+  changed on disk again before its own check's turn is checked once (`m_alone`). Test: lsp "a
+  file's tests keep where they are, not the check that found them", whose test file's check was
+  still alive on f65b41cd.
+- **A limit**: fb-lsp looks at its own memory every 2 seconds, and past a quarter of the
+  machine's, 8 GiB at least, it says so and ends with code 3, which VS Code's client starts it
+  again for (`own_memory`, `memory_limit`, `FB_LSP_MEMORY_LIMIT` for the tests). Test: lsp_probe's
+  `test_past_its_memory_limit_it_says_so_and_ends`, at 1 MiB; on f65b41cd it ran on.
+- A harness drove fb-lsp headless over stdio on a copy of scpcb-x for 75 minutes: opens, edits,
+  saves, completions, hovers, code lenses, inlay hints, semantic tokens, references, git
+  checkouts of other commits, and a build's generated res.fb and cooked files, each told as VS
+  Code's watcher tells it. It stayed between 3.6 and 7.8 GB, so what grew to 89 GB in the editor
+  wasn't seen again; the limit bounds it, whatever it was.
+
 
 ## 1.5.2
 
