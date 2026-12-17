@@ -1,54 +1,23 @@
 // std.image's runtime parts on input made to make them hold memory, measured by the most of the
-// heap operator new holds while they run: a GIF frame whose descriptor is far larger than its
-// screen holds no more than the screen, resizing to a long thin image little more than the image
-// and what's between its passes, and a font whose glyph is made to be slow to draw holds little
-// and takes little time.
+// heap operator new holds while they run, as heap.cpp counts it: a GIF frame whose descriptor is
+// far larger than its screen holds no more than the screen, resizing to a long thin image little
+// more than the image and what's between its passes, and a font whose glyph is made to be slow to
+// draw holds little and takes little time.
 
 #include "fb/image.hpp"
 #include "fb/runtime.hpp"
+#include "heap.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
-#include <new>
 #include <string_view>
 #include <tuple>
 #include <vector>
 
-#ifdef __APPLE__
-#include <malloc/malloc.h>
-#else
-#include <malloc.h>
-#endif
-
 namespace {
-
-/// The bytes operator new holds, and the most it's held since the last start().
-std::atomic<std::int64_t> held{ 0 };
-std::atomic<std::int64_t> most{ 0 };
-
-/// A block's size, as malloc has it. A block of the C++ library's, which on some targets has
-/// an operator new of its own, is counted by the same, so either frees what the other gave.
-std::size_t size_of(void* block) {
-#ifdef _WIN32
-    return _msize(block);
-#elifdef __APPLE__
-    return malloc_size(block);
-#else
-    return malloc_usable_size(block);
-#endif
-}
-
-/// Starts measuring, from what's held now.
-std::int64_t start() {
-    const std::int64_t now = held.load();
-    most.store(now);
-    return now;
-}
 
 /// An array of the bytes, as std.image passes the runtime a UInt8[].
 fb_array_t array_of(std::vector<std::uint8_t>& bytes) {
@@ -318,46 +287,18 @@ std::pair<std::int64_t, double> drawn(std::vector<std::uint8_t>& bytes, const st
     fb_string_release(error);
     std::vector<std::uint8_t> pixels(std::size_t{ 16 } * 16 * 4, 0);
     fb_string_t* string = fb_string_from_bytes(text.data(), static_cast<std::int64_t>(text.size()));
-    const std::int64_t before = start();
+    const std::int64_t before = fb::test::start();
     const auto started = std::chrono::steady_clock::now();
     fb_image_fill_text(pixels.data(), 16, 16, font, string, size, 0, 12, 0x000000FF, 1);
     const double took =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    const std::int64_t most_held = most.load() - before;
+    const std::int64_t most_held = fb::test::most_held() - before;
     fb_string_release(string);
     fb_font_free(font);
     return { most_held, took };
 }
 
 } // namespace
-
-// Every test's operator new and delete count what they hold.
-void* operator new(const std::size_t size) {
-    void* block = std::malloc(size == 0 ? 1 : size);
-    if (block == nullptr) {
-        throw std::bad_alloc();
-    }
-
-    const std::int64_t now = held += static_cast<std::int64_t>(size_of(block));
-    std::int64_t before = most.load();
-    while (now > before && !most.compare_exchange_weak(before, now)) {}
-    return block;
-}
-
-// NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name)
-void operator delete(void* pointer) noexcept {
-    if (pointer == nullptr) {
-        return;
-    }
-
-    held -= static_cast<std::int64_t>(size_of(pointer));
-    std::free(pointer);
-}
-
-// NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name)
-void operator delete(void* pointer, std::size_t /*size*/) noexcept {
-    operator delete(pointer);
-}
 
 TEST_CASE("a GIF frame far larger than its screen holds no more memory than the screen") {
     // A 1 by 1 GIF whose frame says it's 65535 by 65535, with one pixel's codes.
@@ -367,9 +308,9 @@ TEST_CASE("a GIF frame far larger than its screen holds no more memory than the 
         0xff, 0xff, 0xff, 0xff, 0x00, 0x02, 0x02, 0x4c, 0x01, 0x00, 0x3b,
     };
     const fb_array_t data = array_of(gif);
-    const std::int64_t before = start();
+    const std::int64_t before = fb::test::start();
     void* image = fb_image_gif_decode(&data, 1, 100);
-    const std::int64_t most_held = most.load() - before;
+    const std::int64_t most_held = fb::test::most_held() - before;
     CHECK(fb_image_result(image) == 0);
     CHECK(fb_image_width(image) == 1);
     CHECK(fb_image_height(image) == 1);
@@ -387,9 +328,9 @@ TEST_CASE("resizing to a long thin image holds little more memory than the image
          { std::tuple{ 1, 2'000'000, 12'000'000 }, std::tuple{ 2'000'000, 1, 48'000'000 } }) {
         CAPTURE(width, height);
         std::vector<std::uint8_t> output(std::size_t{ 2'000'000 } * 4, 0);
-        const std::int64_t before = start();
+        const std::int64_t before = fb::test::start();
         fb_image_resize(pixel.data(), 1, 1, width, height, 2, output.data());
-        const std::int64_t most_held = most.load() - before;
+        const std::int64_t most_held = fb::test::most_held() - before;
         CHECK(output[output.size() - 2] == 30);
         CHECK(most_held < most_bytes);
     }

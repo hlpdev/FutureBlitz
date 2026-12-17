@@ -5,10 +5,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utf8proc.h>
+#include <utility>
 #include <vector>
 
 // What std.text needs of Unicode's data, over utf8proc: categories, case, normalization,
@@ -55,19 +57,58 @@ utf8proc_category_t category_of(const std::int32_t point) {
     return utf8proc_category(point);
 }
 
-/// What `point` folds to, for case-insensitive comparison: one code point, or more, as U+00DF's
-/// "ss" is.
-std::vector<std::int32_t> folded(const std::int32_t point) {
-    constexpr std::size_t longest = 4;
-    std::array<std::int32_t, longest> sequence{};
+/// What a code point folds to, for case-insensitive comparison: one code point, or more, as
+/// U+00DF's "ss" is, in an array of its own rather than a vector, so folding a String makes no
+/// block for each character.
+struct fold_t {
+    std::array<std::int32_t, 4> points{};
+    std::size_t count = 0;
+
+    [[nodiscard]] std::span<const std::int32_t> all() const {
+        return std::span(points).first(count);
+    }
+};
+
+/// What `point` folds to.
+fold_t folded(const std::int32_t point) {
+    fold_t fold;
     std::int32_t boundary = 0;
-    const utf8proc_ssize_t count =
-        utf8proc_decompose_char(point, sequence.data(), longest, UTF8PROC_CASEFOLD, &boundary);
-    if (count <= 0) {
-        return { point };
+    const utf8proc_ssize_t count = utf8proc_decompose_char(
+        point, fold.points.data(), static_cast<utf8proc_ssize_t>(fold.points.size()),
+        UTF8PROC_CASEFOLD, &boundary);
+    if (count <= 0 || std::cmp_greater(count, fold.points.size())) {
+        fold.points[0] = point;
+        fold.count = 1;
+        return fold;
     }
 
-    return { sequence.begin(), sequence.begin() + count };
+    fold.count = static_cast<std::size_t>(count);
+    return fold;
+}
+
+/// A new String of `text`, or null past the most a String holds.
+fb_string_t* string_or_null(const std::string_view text) {
+    return text.size() > INT32_MAX ? nullptr : new_string(text);
+}
+
+/// `bytes` with each ASCII letter in the case `upper` says, when they're all ASCII, whose letters'
+/// cases are their own, or nullopt when they aren't.
+std::optional<std::string> ascii_cased(const std::string_view bytes, const bool upper) {
+    if (!std::ranges::all_of(bytes,
+                             [](const char c) { return static_cast<unsigned char>(c) < 0x80; })) {
+        return std::nullopt;
+    }
+
+    const char from = upper ? 'a' : 'A';
+    const int by = upper ? 'A' - 'a' : 'a' - 'A';
+    std::string cased(bytes);
+    for (char& c : cased) {
+        if (c >= from && c <= from + ('z' - 'a')) {
+            c = static_cast<char>(c + by);
+        }
+    }
+
+    return cased;
 }
 
 /// The characters Unicode counts as cased beyond Lu, Ll, and Lt, which utf8proc doesn't say:
@@ -199,24 +240,33 @@ std::uint32_t fb_unicode_lower(const std::uint32_t point) {
 }
 
 fb_string_t* fb_unicode_to_upper(const fb_string_t* text) {
+    const std::string_view bytes = text_of(text);
+    if (const std::optional<std::string> ascii = ascii_cased(bytes, true)) {
+        return string_or_null(*ascii);
+    }
+
     // utf8proc has each character's own uppercase, one code point. The ones that become more,
     // like U+00DF's "SS" or U+FB01's "FI", are the lowercase and titlecase letters that fold to
     // more: their uppercase is that of what they fold to, as Unicode's SpecialCasing has it, even
     // where utf8proc gives U+00DF the capital U+1E9E of its own.
-    std::vector<std::int32_t> upper;
-    for (const std::int32_t point : points_of(text)) {
-        const std::vector<std::int32_t> fold = folded(point);
-        if (fold.size() == 1 || category_of(point) == UTF8PROC_CATEGORY_LU) {
-            upper.push_back(utf8proc_toupper(point));
+    std::string upper;
+    upper.reserve(bytes.size());
+    for (std::size_t i = 0; i < bytes.size();) {
+        const decoded_t decoded = decode_utf8(bytes, i);
+        i += decoded.length;
+        const auto point = static_cast<std::int32_t>(decoded.point);
+        const fold_t fold = folded(point);
+        if (fold.count == 1 || category_of(point) == UTF8PROC_CATEGORY_LU) {
+            upper += encode_utf8(static_cast<std::uint32_t>(utf8proc_toupper(point)));
             continue;
         }
 
-        for (const std::int32_t part : fold) {
-            upper.push_back(utf8proc_toupper(part));
+        for (const std::int32_t part : fold.all()) {
+            upper += encode_utf8(static_cast<std::uint32_t>(utf8proc_toupper(part)));
         }
     }
 
-    return string_of(upper);
+    return string_or_null(upper);
 }
 
 fb_string_t* fb_unicode_to_lower(const fb_string_t* text) {
@@ -226,6 +276,10 @@ fb_string_t* fb_unicode_to_lower(const fb_string_t* text) {
     constexpr std::int32_t capital_sigma = 0x03A3;
     constexpr std::int32_t final_sigma = 0x03C2;
     constexpr std::int32_t dot_above = 0x0307;
+    if (const std::optional<std::string> ascii = ascii_cased(text_of(text), false)) {
+        return string_or_null(*ascii);
+    }
+
     const std::vector<std::int32_t> points = points_of(text);
     std::vector<std::int32_t> lower;
     lower.reserve(points.size());
@@ -243,13 +297,23 @@ fb_string_t* fb_unicode_to_lower(const fb_string_t* text) {
 }
 
 fb_string_t* fb_unicode_case_fold(const fb_string_t* text) {
-    std::vector<std::int32_t> fold;
-    for (const std::int32_t point : points_of(text)) {
-        const std::vector<std::int32_t> parts = folded(point);
-        fold.insert(fold.end(), parts.begin(), parts.end());
+    // ASCII folds to its lowercase.
+    const std::string_view bytes = text_of(text);
+    if (const std::optional<std::string> ascii = ascii_cased(bytes, false)) {
+        return string_or_null(*ascii);
     }
 
-    return string_of(fold);
+    std::string fold;
+    fold.reserve(bytes.size());
+    for (std::size_t i = 0; i < bytes.size();) {
+        const decoded_t decoded = decode_utf8(bytes, i);
+        i += decoded.length;
+        for (const std::int32_t part : folded(static_cast<std::int32_t>(decoded.point)).all()) {
+            fold += encode_utf8(static_cast<std::uint32_t>(part));
+        }
+    }
+
+    return string_or_null(fold);
 }
 
 fb_string_t* fb_unicode_normalize(const fb_string_t* text, const std::int32_t form) {
