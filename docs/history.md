@@ -16,6 +16,11 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   InsertAll on its bytes. It grows the array once, with Resize, moves the elements after the index
   up once, then sets the values: 9.0 ms at 8 MB. Test: program `array_insert_all`, where 100 bytes
   inserted into 10 left a Capacity of 160 before, from doubling, and leave 110.
+- **An array's Join** joined its parts' texts in pairs, then pairs of those, which copied the text
+  once for each halving, about 17 times for 128K parts. It joins them with the runtime's
+  `fb_text_join`, as String.Join does, copying each once: an Int[]'s Join of 1M Ints went from 340 ms to
+  158 ms. Test: a codegen test that array.fb's Joined calls `fb_text_join` once and
+  `fb_string_concat` never, where it called `fb_string_concat` twice.
 
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 
