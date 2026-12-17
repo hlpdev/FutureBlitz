@@ -482,3 +482,23 @@ TEST_CASE("a JsonWriter writes into one buffer of bytes, not a String for each p
     CHECK(calls_in(ir, "fb.std.data.json.JsonWriter.Key(", "fb_json_append_quoted") == 1);
     CHECK(calls_in(ir, "fb.std.data.json.JsonWriter.ToString(", "fb_string_from_array") == 1);
 }
+
+TEST_CASE("MessagePack adds a number's bytes with one resize, and a str's and bin's at once",
+          "[codegen]") {
+    const std::string ir = ir_of("Import std.core\n"
+                                 "Import std.data\n"
+                                 "Local value = Value.Object()\n"
+                                 "value[\"n\"] = Value(70000)\n"
+                                 "value[\"b\"] = Value([1, 2] As UInt8[])\n"
+                                 "Try\n"
+                                 "    Print(MessagePack.Read(MessagePack.Write(value)))\n"
+                                 "Catch e\n"
+                                 "End Try\n",
+                                 fb::build_mode_t::DEBUG, "x86_64-w64-windows-gnu");
+    REQUIRE_FALSE(ir.empty());
+    CHECK(calls_in(ir, "fb.std.data.msgpack.BigEndian(", "fb_array_push") == 0);
+    CHECK(calls_in(ir, "fb.std.data.msgpack.BigEndian(", "fb_array_resize") == 1);
+    CHECK(calls_in(ir, "fb.std.data.msgpack.Text(", "fb_text_append") == 1);
+    // A bin's bytes are a slice of the data.
+    CHECK(calls_in(ir, "fb.std.data.msgpack.Unpacking.Next(", "fb_array_push") == 0);
+}

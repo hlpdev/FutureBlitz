@@ -10,6 +10,8 @@ Import std.math
 
 Extern "runtime"
     Function fb_text_from_utf8(bytes: UInt8[], start: Int64, count: Int64): String?
+    Function fb_text_length(text: String): Int64
+    Function fb_text_append(into: UInt8[], text: String)
 End Extern
 
 /// How deep MessagePack.Read reads arrays and maps nested in each other unless it's told.
@@ -82,7 +84,7 @@ Public Struct MessagePack
                     packing.Index += 1
                 ElseIf item.IsObject && packing.Index < packing.Keys.Count
                     Local key = packing.Keys[packing.Index]
-                    Text(out, key.Bytes, 0xA0, 0xD9)
+                    Text(out, key)
                     next = item[key]
                     packing.Index += 1
                 Else
@@ -140,7 +142,7 @@ Function Scalar(out: UInt8[], value: Value)
             out.Add(0xCB)
             BigEndian(out, (value.AsDouble() ?? 0.0).ToBits(), 8)
         Case ValueKind.STRING
-            Text(out, (value.AsString() ?? "").Bytes, 0xA0, 0xD9)
+            Text(out, value.AsString() ?? "")
         Case ValueKind.BYTES
             Local bytes = value.AsBytes() ?? []
             Local count = bytes.Count As UInt64
@@ -181,24 +183,24 @@ Function Unsigned(out: UInt8[], value: UInt64)
     End If
 End Function
 
-/// A str's bytes, after its length: in its fix byte below 32, else after first, first + 1, or
-/// first + 2, for 8, 16, or 32 bits of it.
-Function Text(out: UInt8[], bytes: UInt8[], fix: UInt8, first: UInt8)
-    Local count = bytes.Count As UInt64
+/// A str's bytes, after its length: in a fixstr's byte below 32, else after 0xD9, 0xDA, or 0xDB,
+/// for 8, 16, or 32 bits of it.
+Function Text(out: UInt8[], text: String)
+    Local count = fb_text_length(text) As UInt64
     If count < 32
-        out.Add(fix | (count As UInt8))
+        out.Add(0xA0 | (count As UInt8))
     ElseIf count < 256
-        out.Add(first)
+        out.Add(0xD9)
         BigEndian(out, count, 1)
     ElseIf count < 65536
-        out.Add(first + 1)
+        out.Add(0xDA)
         BigEndian(out, count, 2)
     Else
-        out.Add(first + 2)
+        out.Add(0xDB)
         BigEndian(out, count, 4)
     End If
 
-    out.AddAll(bytes)
+    fb_text_append(out, text)
 End Function
 
 /// An array's or a map's count: in its fix byte below 16, else after first or first + 1, for 16
@@ -215,10 +217,12 @@ Function Count(out: UInt8[], count: Int, fix: UInt8, first: UInt8)
     End If
 End Function
 
-/// value's last count bytes, the highest first.
+/// value's last count bytes, the highest first, in room made for them at once.
 Function BigEndian(out: UInt8[], value: UInt64, count: Int)
-    For i = count - 1 To 0 Step -1
-        out.Add(((value >> ((i * 8) As UInt64)) & 255) As UInt8)
+    Local at = out.Count
+    out.Resize(at + count, 0)
+    For i = 0 Until count
+        out[at + i] = ((value >> (((count - 1 - i) * 8) As UInt64)) & 255) As UInt8
     End For
 End Function
 
@@ -336,11 +340,7 @@ Class Unpacking
             Case 0xC4, 0xC5, 0xC6
                 Local length = (Try Number(Size(first - 0xC4))) As Int64
                 Try Room(length, 1, start)
-                Local bytes: UInt8[] = []
-                bytes.Reserve(length As Int)
-                For i = At Until At + length
-                    bytes.Add(Data[i])
-                End For
+                Local bytes = Data[(At As Int)..((At + length) As Int)]
                 At += length
                 Return Value(bytes)
             Case 0xCA

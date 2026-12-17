@@ -80,6 +80,13 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   WriteString and Key `fb_json_append_quoted`, and ToString `fb_string_from_array`, and program
   `json_writer_bytes`, of every escape, the integers' ends, Doubles, and indents, as the old
   writer wrote them.
+- **MessagePack** added each byte of a number with an Add of its own, copied each str to a
+  UInt8[] before adding it, and read a bin a byte at a time. BigEndian makes the room for a
+  number's bytes with one Resize, a str's bytes go straight from the String with
+  `fb_text_append`, and a bin is a slice of the data. Write of 1M Ints went from 90 ms to 57 ms.
+  Test: a codegen test that BigEndian calls `fb_array_push` none of the times it did once, and
+  `fb_array_resize` once, Text calls `fb_text_append`, and Unpacking.Next pushes no byte;
+  program `data_msgpack` covers each width and form.
 
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 
