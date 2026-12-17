@@ -13,6 +13,7 @@ Extern "runtime"
     Function fb_text_length(text: String): Int64
     Function fb_text_byte(text: String, at: Int64): UInt8
     Function fb_text_char_at(text: String, at: Int64): UInt32
+    Function fb_text_skip_whitespace(text: String, at: Int64, whitespace: Int32): Int64
     Function fb_text_slice(text: String, start: Int64, finish: Int64): String
     Function fb_text_find(text: String, part: String, from: Int64): Int64
     Function fb_text_find_last(text: String, part: String, before: Int64): Int64
@@ -480,28 +481,10 @@ Extend String
     End Method
 
     /// The first position from at on that isn't whitespace, or the Length.
-    Method Skipped(at: Int): Int
-        Local position = at
-        While position < Length
-            Local c = CharAt(position)
-            If !c.IsWhitespace() Then Return position
-            position += c.Utf8Length
-        End While
-
-        Return position
-    End Method
+    Method Skipped(at: Int): Int => fb_text_skip_whitespace(Self, at, 1) As Int
 
     /// The first position from at on that's whitespace, or the Length.
-    Method Unskipped(at: Int): Int
-        Local position = at
-        While position < Length
-            Local c = CharAt(position)
-            If c.IsWhitespace() Then Return position
-            position += c.Utf8Length
-        End While
-
-        Return position
-    End Method
+    Method Unskipped(at: Int): Int => fb_text_skip_whitespace(Self, at, 0) As Int
 
     /// The position just after the last character before at that isn't whitespace, or floor.
     Method SkippedBack(at: Int, floor: Int): Int

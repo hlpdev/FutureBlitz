@@ -44,6 +44,17 @@ int hex_value(const char c) {
     return c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
 }
 
+/// Whether `point` is whitespace, as Unicode's White_Space has it, as std.text's Char.IsWhitespace
+/// says.
+bool is_whitespace(const std::uint32_t point) {
+    if (point <= 0xFF) {
+        return (point >= 9 && point <= 13) || point == 32 || point == 0x85 || point == 0xA0;
+    }
+
+    return point == 0x1680 || (point >= 0x2000 && point <= 0x200A) || point == 0x2028 ||
+           point == 0x2029 || point == 0x202F || point == 0x205F || point == 0x3000;
+}
+
 /// A new String of `text`, which is ASCII, or null past the most a String holds.
 fb_string_t* ascii_or_null(const std::string_view text) {
     return text.size() > INT32_MAX ? nullptr : new_string(text);
@@ -63,6 +74,33 @@ std::uint8_t fb_text_byte(const fb_string_t* text, const std::int64_t at) {
 
 std::uint32_t fb_text_char_at(const fb_string_t* text, const std::int64_t at) {
     return decode_utf8(text_of(text), static_cast<std::size_t>(at)).point;
+}
+
+std::int64_t fb_text_skip_whitespace(const fb_string_t* text, const std::int64_t at,
+                                     const std::int32_t whitespace) {
+    const std::string_view bytes = text_of(text);
+    const bool skipped = whitespace != 0;
+    auto position = static_cast<std::size_t>(at);
+    while (position < bytes.size()) {
+        const auto byte = static_cast<unsigned char>(bytes[position]);
+        if (byte < 0x80) {
+            if (is_whitespace(byte) != skipped) {
+                break;
+            }
+
+            ++position;
+            continue;
+        }
+
+        const decoded_t decoded = decode_utf8(bytes, position);
+        if (is_whitespace(decoded.point) != skipped) {
+            break;
+        }
+
+        position += decoded.length;
+    }
+
+    return static_cast<std::int64_t>(position);
 }
 
 fb_string_t* fb_text_slice(const fb_string_t* text, const std::int64_t start,

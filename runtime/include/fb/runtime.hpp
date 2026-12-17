@@ -416,6 +416,10 @@ std::int64_t fb_text_length(const fb_string_t* text);
 std::uint8_t fb_text_byte(const fb_string_t* text, std::int64_t at);
 /// The code point whose first byte is at `at`.
 std::uint32_t fb_text_char_at(const fb_string_t* text, std::int64_t at);
+/// The first position from `at`, a character's, whose character is whitespace, as Unicode's
+/// White_Space has it, when `whitespace` is 0, or isn't when it's 1; or the String's length.
+std::int64_t fb_text_skip_whitespace(const fb_string_t* text, std::int64_t at,
+                                     std::int32_t whitespace);
 /// A new String of the bytes from `start` up to `finish`.
 fb_string_t* fb_text_slice(const fb_string_t* text, std::int64_t start, std::int64_t finish);
 /// Where `part` first starts at `from` or after, or -1.
