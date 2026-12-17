@@ -3,6 +3,32 @@
 What each milestone and step added, by name, and each review's fixes, as CLAUDE.md kept
 them while each was built. Newest first.
 
+## After 1.5.2
+
+fb test's output, for scpcb-x (2026-12-17).
+
+- **Each test's line as it ends** (found-by-projects' "`fb test` saying each test's result as it
+  ends"): fb test read the tests' report only once their program ended, so piped to a file it
+  said "Running 995 tests" and nothing more until the last one ended, and a stuck run looked
+  slow. It runs the program on a thread of its own, reads the report as it's written, and prints
+  each test's line as it ends, flushed; a debug build's leaks, found at the run's end, and a
+  rerun's result follow on a line of their own only when they change what a test's line said.
+  Test: cli "fb test says how each test did as it ends, though its output goes to a file", whose
+  second test waits for a file that the test makes once the first's line is in fb test's
+  output, in a file; on f65b41cd it wasn't until the end. "fb test runs a package's tests,
+  filters them, and reports each" checks its filtered run's lines one by one, as they're in the
+  order they end.
+- **A test executable's own `--exact` and `--filter`**: one that `fb test -o` built ran every
+  test, whatever its arguments, as its plan came only from fb test's file. Run alone, it takes
+  `--exact <name>`, `--filter <name>`, and `--help`, and refuses any other argument with exit
+  code 2. The runtime's `program_arguments` reads the command line for it and for std.os's Args.
+  Test: cli "a test executable fb test -o builds takes --exact and --filter, and refuses others";
+  on f65b41cd `--exact tested.counting.Counts` ran all six of its build's tests.
+- A failing test's Print was already shown without `--show-output`, since M8's step 7
+  (2026-10-29), under `output:` with its failure, a worker's and what came before a panic too,
+  which the cli test "fb test shows what a failing test printed, and every test's with
+  --show-output" checks.
+
 ## 1.5.2
 
 Two fixes scpcb-x needed, and winget dropped (2026-12-14).

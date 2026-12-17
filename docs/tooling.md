@@ -549,6 +549,15 @@ The style, std's own (settled with the user 2026-10-29), which `fb fmt` enforces
   each passing test's too, under `successes:`, before the failures. What no test prints, as a
   Global's initializer does, goes out as it comes, and so does everything when the tests'
   executable runs alone, as under a debugger. A panic's own message and trace are still stderr's.
+- fb test runs the tests' executable on a thread of its own and reads its report as it's written,
+  every quarter of a second, printing each test's line as it ends and flushing stdout, as a pipe
+  or a file would hold it otherwise (`print_ended`); at the run's end, a line again only for a
+  test whose result changed, as a debug build's leaks can (`print_results`, by what each line
+  said).
+- Run alone, the executable takes `--exact <name>`, as many as it's given, `--filter <name>`, and
+  `--help`, which the runtime's `chosen_plan` reads (`program_arguments`, which std.os's Args
+  reads too), and refuses any other argument with exit code 2; under fb test, its plan file
+  decides, and arguments don't.
 - Doc tests: the examples in `///` comments' `# Examples` compile and run as tests, each a test
   named after its declaration, like `game.shapes.Circle.Grow (example)`, in a package of their
   own, `<name>.doctests`, that imports the package and sees its Package names (spec 09). `fb test

@@ -3361,11 +3361,12 @@ TEST_CASE("fb test runs a package's tests, filters them, and reports each", "[cl
         fb_run({ "test", tested, "--filter", "Count", "--color", "never" });
     INFO(filtered.output);
     CHECK(filtered.exit_code == 0);
-    CHECK(filtered.output.contains("     Running 2 tests\n"
-                                   "test tested.counting.Counts ... ok\n"
-                                   "test tested.tests.outside.CountsFromOutside ... ok\n"
-                                   "\ntest result: ok. 2 passed; 0 failed; 0 skipped; 9 filtered "
-                                   "out; finished in "));
+    // Each test's line as it ends, in whichever order they do.
+    CHECK(filtered.output.contains("     Running 2 tests\n"));
+    CHECK(filtered.output.contains("test tested.counting.Counts ... ok\n"));
+    CHECK(filtered.output.contains("test tested.tests.outside.CountsFromOutside ... ok\n"));
+    CHECK(filtered.output.contains("ok\n\ntest result: ok. 2 passed; 0 failed; 0 skipped; 9 "
+                                   "filtered out; finished in "));
 
     // --exact runs the tests it names, each whole, not what has the name in it.
     const fb::process_result_t exact = fb_run({
@@ -3589,6 +3590,58 @@ TEST_CASE("fb test -o builds the tests' executable without running it, which run
     INFO(ran->output);
     CHECK(ran->output.contains("test tested.counting.Counts ... ok\n"));
     CHECK(ran->output.contains("1 passed, 0 failed, 0 skipped\n"));
+}
+
+TEST_CASE("a test executable fb test -o builds takes --exact and --filter, and refuses others",
+          "[cli]") {
+    const std::filesystem::path packages = std::filesystem::path(FB_TEST_OUTPUT) / "tested-chosen";
+    std::filesystem::remove_all(packages);
+    std::filesystem::create_directories(packages);
+    for (const std::string_view name : { "tested", "physics" }) {
+        std::filesystem::copy(std::filesystem::path(FB_TEST_PACKAGES) / name, packages / name,
+                              std::filesystem::copy_options::recursive);
+    }
+
+    std::filesystem::path executable = packages / "counting";
+    executable += fb::executable_extension;
+    const fb::process_result_t built = fb_run({
+        "test",
+        fb::to_utf8(packages / "tested"),
+        "--filter",
+        "counting.",
+        "-o",
+        fb::to_utf8(executable),
+        "--color",
+        "never",
+    });
+    INFO(built.output);
+    REQUIRE(built.exit_code == 0);
+    const auto run = [&](const std::vector<std::string>& arguments) {
+        const std::expected<fb::process_result_t, std::string> ran =
+            fb::run_process(executable, arguments);
+        REQUIRE(ran);
+        return *ran;
+    };
+
+    // As a debugger runs one test of the build.
+    const fb::process_result_t exact = run({ "--exact", "tested.counting.Counts" });
+    INFO(exact.output);
+    CHECK(exact.output.contains("test tested.counting.Counts ... ok\n"));
+    CHECK_FALSE(exact.output.contains("tested.counting.Parses"));
+    CHECK(exact.output.contains("1 passed, 0 failed, 0 skipped\n"));
+    const fb::process_result_t filtered = run({ "--filter", "Pars" });
+    INFO(filtered.output);
+    CHECK(filtered.output.contains("test tested.counting.Parses ... ok\n"));
+    CHECK(filtered.output.contains("1 passed, 0 failed, 0 skipped\n"));
+    const fb::process_result_t helped = run({ "--help" });
+    CHECK(helped.exit_code == 0);
+    CHECK(helped.output.contains("--exact <name>"));
+    CHECK_FALSE(helped.output.contains("test tested."));
+    // Not every test, for an argument it doesn't know.
+    const fb::process_result_t unknown = run({ "--show-output" });
+    CHECK(unknown.exit_code == 2);
+    CHECK(unknown.output.contains("'--show-output' isn't an option of a test executable"));
+    CHECK_FALSE(unknown.output.contains("test tested."));
 }
 
 TEST_CASE("fb test gives a test the work it starts, and fails a run that fails outside its tests",
@@ -6467,4 +6520,72 @@ TEST_CASE("fb test and fb check agree on an Import kept for the code its module 
     CHECK_FALSE(checked.output.contains("unused_import"));
     CHECK_FALSE(tested.output.contains("unused_import"));
     CHECK(tested.output.contains("1 passed; 0 failed"));
+}
+
+TEST_CASE("fb test says how each test did as it ends, though its output goes to a file", "[cli]") {
+    // Waits holds its run until a file is there, which this test makes once fb test's output,
+    // in a file, says First is done: a run that's slow and one that's stuck looked the same, as
+    // fb test said nothing until the last test ended.
+    const std::filesystem::path folder = std::filesystem::path(FB_TEST_OUTPUT) / "said_as_ends";
+    std::filesystem::remove_all(folder);
+    const folder_writer_t write{ .folder = folder };
+    const std::filesystem::path go = folder / "go";
+    const std::filesystem::path said = folder / "said.txt";
+    std::string waited = fb::to_utf8(go);
+    std::ranges::replace(waited, '\\', '/');
+    write("project.toml", "[project]\nname = \"ends\"\nversion = \"0.1.0\"\n");
+    write("main.fb", "Import std.core\nPrint(\"main\")\n");
+    write("tests/ends_test.fb", std::format("Import std.test\n"
+                                            "Import std.io\n"
+                                            "Import std.time\n"
+                                            "@Test Function First()\n"
+                                            "    Expect(True)\n"
+                                            "End Function\n"
+                                            "@Test Function Waits()\n"
+                                            "    For i = 0 Until 1200\n"
+                                            "        If File.Exists(\"{}\") Then Return\n"
+                                            "        Sleep(50.Milliseconds)\n"
+                                            "    End For\n"
+                                            "    Expect(False)\n"
+                                            "End Function\n",
+                                            waited));
+    // fb test with its output in a file, by a script, as quoting a redirection through cmd's
+    // arguments isn't.
+    const std::string command =
+        std::format("\"{}\" test \"{}\" --color never > \"{}\" 2>&1\n",
+                    fb::to_utf8(std::filesystem::path(FB_CLI).make_preferred()),
+                    fb::to_utf8(folder.lexically_normal().make_preferred()),
+                    fb::to_utf8(said.lexically_normal().make_preferred()));
+#ifdef _WIN32
+    const std::filesystem::path script = folder / "test.bat";
+    std::ofstream(script, std::ios::binary) << "@echo off\r\n" << command;
+    const std::vector<std::string> arguments{ "/c", fb::to_utf8(script.lexically_normal()) };
+    const std::filesystem::path shell = "cmd.exe";
+#else
+    const std::filesystem::path script = folder / "test.sh";
+    std::ofstream(script, std::ios::binary) << command;
+    const std::vector<std::string> arguments{ fb::to_utf8(script) };
+    const std::filesystem::path shell = "/bin/sh";
+#endif
+    std::optional<std::expected<fb::process_result_t, std::string>> tested;
+    std::thread testing([&] { tested = fb::run_process(shell, arguments); });
+    // First's line, while Waits still holds the run, for up to a minute.
+    bool seen = false;
+    for (int i = 0; i < 600 && !seen; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        seen = read_file(said).contains("test ends.tests.ends_test.First ... ok");
+    }
+
+    std::ofstream(go) << "go";
+    testing.join();
+    const std::string output = read_file(said);
+    INFO(output);
+    CHECK(seen);
+    // fb test's exit code, or -1 when the shell couldn't run it.
+    const int exit_code = tested && *tested ? (**tested).exit_code : -1;
+    CHECK(exit_code == 0);
+    CHECK(output.contains("test ends.tests.ends_test.Waits ... ok"));
+    // Once each.
+    CHECK(output.find("ends_test.First ... ok") == output.rfind("ends_test.First ... ok"));
+    CHECK(output.contains("2 passed; 0 failed"));
 }

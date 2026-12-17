@@ -160,6 +160,9 @@ struct decoded_t {
 /// the ANSI code page's bytes, so there it's read as UTF-16.
 [[nodiscard]] std::optional<std::string> environment(const char* name);
 
+/// The program's command-line arguments, UTF-8, without its own name, as the system split them.
+[[nodiscard]] std::vector<std::string> program_arguments();
+
 /// Whether stderr is a terminal that shows colors, and NO_COLOR isn't set, so panics and std.log's
 /// lines are colored.
 [[nodiscard]] bool stderr_colors();

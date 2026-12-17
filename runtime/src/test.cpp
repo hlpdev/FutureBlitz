@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <format>
 #include <map>
 #include <mutex>
@@ -29,7 +30,8 @@
 // their own but for the ones that use the main thread's Globals, and reports each one's start,
 // failures, and end. fb test reads the report, from the file FB_TEST_REPORT names, and starts the
 // executable again after a test that panics, with the tests that didn't finish, which
-// FB_TEST_PLAN's file lists. Run alone, the executable runs them all and prints what they did.
+// FB_TEST_PLAN's file lists. Run alone, the executable runs them all, or those its `--exact` and
+// `--filter` arguments name, as fb test's do, and prints what they did.
 
 namespace {
 
@@ -306,6 +308,61 @@ std::optional<plan_t> read_plan(const std::string& path, const std::size_t count
     return plan;
 }
 
+/// Without fb test, the tests its arguments pick, as fb test's own `--exact` and `--filter` do:
+/// each `--exact <name>` a test by its whole name, and `--filter <text>` those whose names have
+/// it; none, all of them. `--help` says so, and any other argument is an error, rather than
+/// running every test, either of which exits the program, with 0 and 2.
+plan_t chosen_plan(const std::vector<test_t>& tests) {
+    std::vector<std::string> exact;
+    std::optional<std::string> filter;
+    const std::vector<std::string> arguments = fb::runtime::program_arguments();
+    constexpr std::string_view usage =
+        "Runs the package's tests, as fb test built them\n"
+        "\n"
+        "Options:\n"
+        "      --filter <name>  Run only the tests whose names have <name> in them\n"
+        "      --exact <name>   Run the test named <name>, and each other one --exact names\n"
+        "  -h, --help           Show this help\n";
+    for (std::size_t i = 0; i < arguments.size(); ++i) {
+        const std::string& argument = arguments[i];
+        if (argument == "--help" || argument == "-h") {
+            std::fwrite(usage.data(), 1, usage.size(), stdout);
+            std::fflush(stdout);
+            std::exit(0);
+        }
+
+        if ((argument == "--exact" || argument == "--filter") && i + 1 < arguments.size()) {
+            if (argument == "--exact") {
+                exact.push_back(arguments[++i]);
+            } else {
+                filter = arguments[++i];
+            }
+
+            continue;
+        }
+
+        const std::string message =
+            argument == "--exact" || argument == "--filter"
+                ? std::format("'{}' takes a test's name\n", argument)
+                : std::format("'{}' isn't an option of a test executable; it takes --exact "
+                              "<name>, --filter <name>, and --help\n",
+                              argument);
+        std::fwrite(message.data(), 1, message.size(), stderr);
+        std::fflush(stderr);
+        std::exit(2);
+    }
+
+    plan_t plan;
+    for (std::size_t i = 0; i < tests.size(); ++i) {
+        if ((!filter || tests[i].name.contains(*filter)) &&
+            (exact.empty() || std::ranges::contains(exact, tests[i].name))) {
+            plan.tests.push_back(i);
+        }
+    }
+
+    return plan;
+}
+
 /// Without fb test, what each test did, and how many passed.
 void print_results(const std::vector<std::size_t>& ran) {
     std::size_t passed = 0;
@@ -376,9 +433,7 @@ void fb_test_run() {
 
         plan = std::move(*read);
     } else {
-        for (std::size_t i = 0; i < run.tests.size(); ++i) {
-            plan.tests.push_back(i);
-        }
+        plan = chosen_plan(run.tests);
     }
 
     // The ones that can run on another thread go to threads of their own, as many as the pool
