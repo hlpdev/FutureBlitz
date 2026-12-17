@@ -38,6 +38,31 @@ std::string ir_of(const std::string_view text, const fb::build_mode_t mode,
         .value_or("");
 }
 
+/// How many calls to `callee` the IR's functions make whose names start with `function`.
+std::size_t calls_in(const std::string_view ir, const std::string_view function,
+                     const std::string_view callee) {
+    const std::string defined = std::format("@\"{}", function);
+    const std::string called = std::format("@{}(", callee);
+    std::size_t count = 0;
+    for (std::size_t at = ir.find("\ndefine "); at != std::string_view::npos;
+         at = ir.find("\ndefine ", at + 1)) {
+        const std::size_t body = ir.find('\n', at + 1);
+        const std::size_t end = ir.find("\n}\n", at);
+        if (body == std::string_view::npos || end == std::string_view::npos ||
+            !ir.substr(at, body - at).contains(defined)) {
+            continue;
+        }
+
+        const std::string_view code = ir.substr(body, end - body);
+        for (std::size_t found = code.find(called); found != std::string_view::npos;
+             found = code.find(called, found + 1)) {
+            ++count;
+        }
+    }
+
+    return count;
+}
+
 /// A little-endian number at `at` in `bytes`, or 0 past their end.
 std::uint64_t number_at(const std::string& bytes, const std::uint64_t at, const std::size_t size) {
     if (at > bytes.size() || bytes.size() - at < size) {
@@ -373,4 +398,15 @@ TEST_CASE("an array's Resize and slices are one call to the runtime, not one for
         CHECK_FALSE(ir.contains("call ptr @fb_array_push("));
         CHECK_FALSE(ir.contains("call void @fb_array_remove("));
     }
+}
+
+TEST_CASE("an array's Join copies its parts into the String once, not in pairs", "[codegen]") {
+    const std::string ir = ir_of("Import std.core\n"
+                                 "Import std.collections\n"
+                                 "Print([1, 2, 3].Join(\", \"))\n",
+                                 fb::build_mode_t::DEBUG, "x86_64-w64-windows-gnu");
+    REQUIRE_FALSE(ir.empty());
+    CHECK(calls_in(ir, "fb.std.collections.array.Joined(", "fb_text_join") == 1);
+    CHECK(calls_in(ir, "fb.std.collections.array.Joined(", "fb_string_concat") == 0);
+    CHECK(calls_in(ir, "fb.std.collections.array.Int32[].Join(", "fb_string_concat") == 0);
 }

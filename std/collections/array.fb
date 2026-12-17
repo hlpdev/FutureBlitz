@@ -10,6 +10,10 @@
 Import std.core
 Import std.collections.map
 
+Extern "runtime"
+    Function fb_text_join(parts: String[], separator: String): String?
+End Extern
+
 /// What every array has besides the built-in Add, Insert, RemoveAt, Clear, Contains, Clone,
 /// Reserve, TrimExcess, Resize, Count, and Capacity: searching, its ends, many elements at once,
 /// sorting, and reshaping.
@@ -432,6 +436,7 @@ Extend T[]
     Public Method Join(separator: String): String
         Where T: Printable
         Local parts: String[] = []
+        parts.Reserve(Count)
         For element In Self
             parts.Add("{element}")
         End For
@@ -541,21 +546,10 @@ Package Function HeapChild(at: Int, count: Int): Int?
     Return 2 * at + 1
 End Function
 
-/// The parts with separator between them, joined in pairs, then pairs of those, and so on, so the
-/// time grows with their length times its logarithm, not with its square.
+/// The parts with separator between them, copied once into a String of their whole length. Panics
+/// past the most a String holds.
 Function Joined(parts: String[], separator: String): String
-    If parts.Count == 0 Then Return ""
-    Local joined = parts
-    While joined.Count > 1
-        Local pairs: String[] = []
-        For i = 0 Until joined.Count Step 2
-            If i + 1 < joined.Count
-                pairs.Add(joined[i] + separator + joined[i + 1])
-            Else
-                pairs.Add(joined[i])
-            End If
-        End For
-        joined = pairs
-    End While
-    Return joined[0]
+    Local joined = fb_text_join(parts, separator)
+    If joined == Null Then Panic("a String holds at most 2147483647 bytes")
+    Return joined
 End Function
