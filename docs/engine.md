@@ -58,7 +58,7 @@ Tests never open a window: SDL's offscreen video, and Vulkan on lavapipe and Mol
 | **E10** | Physics | Jolt's samples stay stable, deterministic runs repeat, and bodies drive entities |
 | **E11** | UI | a sample game's menus, HUD, and console work by mouse, keyboard, and gamepad |
 | **E12** | Video | a video plays into a texture with its sound in sync |
-| **E13** | The editor | a scene is made, saved, played, and inspected in the editor |
+| **E13** | ~~The editor~~: removed (the user, 2026-12-17); fbengine has no scene editor | |
 | **E14** | The proof: a sample for each engine feature SCP:CB needs, and a modern showcase game | all run on Windows, Linux, and macOS |
 
 The engine's docs are `fb doc`'s, on its packages' pages; futureblitz.dev's stay the language's.
@@ -72,8 +72,8 @@ library could use ([open-questions.md](open-questions.md)):
 | What | Needed by |
 |---|---|
 | Build steps or tools in a package, which the cooker and typed references run | E8 |
-| Setting a reflected Property or Static Field (milestones.md's Deferred work) | E13's inspector, and saving scenes |
-| `Plugin.Load` and `DynamicLibrary` (Deferred work) | mods, and reloading game code in the editor |
+| Setting a reflected Property or Static Field (milestones.md's Deferred work) | saving scenes |
+| `Plugin.Load` and `DynamicLibrary` (Deferred work) | mods, and reloading game code in development |
 | Re-exports, so a package can hand on another's names | only an umbrella package, which the engine can do without |
 | A Callback taking or giving a Struct by value (Deferred work) | nothing, while the C APIs pass Structs by pointer |
 
