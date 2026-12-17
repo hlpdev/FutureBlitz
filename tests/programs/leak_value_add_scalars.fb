@@ -1,0 +1,23 @@
+// A Value that holds nothing is checked by an Array's Add and Insert, and an Object's [] =, without
+// a walk through it, which made a Walk and an array each time and kept the Walk in the added
+// value's Walked: three added to values that a cycle leaks left three Walks, which the leak report
+// counted. Ones that hold others are still walked, as panic_value_holds_itself's tests show.
+Import std.core
+
+Class Holder
+    Field Me: Holder?
+    Field Values: Value?
+    Field Keyed: Value?
+End Class
+
+Local values = Value.Array()
+Local keyed = Value.Object()
+values.Add(Value(1))
+values.Insert(0, Value("zero"))
+keyed["key"] = Value(True)
+Print(values, keyed)
+
+Local holder = Holder()
+holder.Me = holder
+holder.Values = values
+holder.Keyed = keyed

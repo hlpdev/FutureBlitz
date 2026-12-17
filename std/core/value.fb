@@ -516,6 +516,8 @@ Public Class Value Implements Equatable, Hashable, Printable, Cloneable
     /// Whether it's target, or holds it, however deep. Each Value it looks through is marked with
     /// this walk, so one held in several places is looked through once.
     Method Holds(target: Value): Bool
+        // One that holds nothing is only itself, which takes no walk.
+        If Elements == Null && Entries == Null Then Return RefEquals(Self, target)
         Local walk = Walk()
         Local pending = [Self]
         While pending.Count > 0

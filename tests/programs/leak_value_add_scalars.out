@@ -1,0 +1,8 @@
+["zero", 1] {"key": true}
+leak: 5 Value objects were never released
+leak: 1 Holder object was never released
+leak: 1 Map<String, Value> object was never released
+leak: 1 Value[] object was never released
+leak: 1 MapEntry<String, Value>[] object was never released
+leak: 1 Int32[] object was never released
+leak: a cycle of 1 object: Holder.Me -> the first Holder
