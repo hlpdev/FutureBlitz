@@ -247,9 +247,18 @@ Extend T[]
             Panic("InsertAll takes an index from 0 to {Count}, not {index}")
         End If
 
+        If values.Count == 0 Then Return
+        // A copy first, so inserting an array into itself inserts what it had. The array grows
+        // once, then what's from index on moves up past the values, last first, so each element
+        // moves once, not once for each value.
         Local added = values.Clone()
+        Local had = Count
+        Resize(had + added.Count, added[0])
+        For i = had - 1 To index Step -1
+            Self[i + added.Count] = Self[i]
+        End For
         For i, value In added
-            Insert(index + i, value)
+            Self[index + i] = value
         End For
     End Method
 

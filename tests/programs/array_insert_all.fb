@@ -1,0 +1,45 @@
+// InsertAll grows the array once, to just the room it needs from empty, as Resize does, and moves
+// each element after the index once, not once for each value: inserting 100 bytes into 10 leaves
+// room for 110, where an Insert for each value grew it to 160 by doubling.
+Import std.core
+Import std.collections
+
+Local bytes: UInt8[] = []
+bytes.Resize(10, 1)
+Local more: UInt8[] = []
+more.Resize(100, 2)
+bytes.InsertAll(3, more)
+Print(bytes.Count, bytes.Capacity, bytes[2], bytes[3], bytes[102], bytes[103], bytes[109])
+
+// At the start, at the end, and into itself, which inserts what it had.
+Local words = ["c", "d"]
+words.InsertAll(0, ["a", "b"])
+words.InsertAll(words.Count, ["e"])
+words.InsertAll(2, words)
+Print(words)
+Local nothing: String[] = []
+words.InsertAll(1, nothing)
+Print(words.Count)
+
+// The values inserted are held, and each element moved stays held once.
+Class Thing
+    Field name: String
+
+    New(name: String)
+        Self.name = name
+    End New
+
+    Method Destroy()
+        Print("gone: {name}")
+    End Method
+End Class
+
+Local things = [Thing("a"), Thing("d")]
+things.InsertAll(1, [Thing("b"), Thing("c")])
+For thing In things
+    Print(thing.name)
+End For
+things.RemoveAt(0)
+Print("cleared")
+things.Clear()
+Print("done")
