@@ -99,7 +99,9 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   where they made 3, and FuncOrder's Before one; program `array_sort_kinds`, of each sort on
   random, sorted, reversed, and equal arrays of 0 to 100000, stability, and orders that
   contradict themselves, one of which takes the heap sort; and `panic_sort_unstable_big`'s
-  first comparisons are the median's now.
+  first comparisons are the median's now. The sorts' functions write one constraint inline and
+  one that relates two type parameters on a Where line, as std's own style check has it, and the
+  MIR test that SortUnstable makes no array goes over each of them.
 - **SplitWhitespace and Trim** went over each character with a runtime call to decode it and
   Char.IsWhitespace in fb. The runtime's `fb_text_skip_whitespace` scans to the next whitespace,
   or past it, in one call, ASCII a byte at a time, with the same White_Space set. Ten
