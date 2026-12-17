@@ -236,12 +236,18 @@ enum class runtime_function_t : std::uint8_t {
     ARRAY_CLEAR,
     /// (T[]) to a new T[] with the same elements, retained.
     ARRAY_CLONE,
+    /// (T[], an Int64, an Int64) to a new T[] of the elements from the first up to the second,
+    /// retained, which lowering checked.
+    ARRAY_SLICE,
     /// (T[]) to its Capacity, an Int32: how many elements it has room for.
     ARRAY_CAPACITY,
     /// (T[], an integer) to nothing: makes room for that many elements in all.
     ARRAY_RESERVE,
     /// (T[]) to nothing: gives back the room beyond its Count.
     ARRAY_TRIM,
+    /// (T[], an integer, T) to nothing: makes it that many elements long, releasing those it takes
+    /// off and adding copies of the value, retained.
+    ARRAY_RESIZE,
     /// (Error?) to nothing: prints an error that top-level code let out, which nothing caught, and
     /// ends the program with exit code 1.
     ERROR_UNCAUGHT,

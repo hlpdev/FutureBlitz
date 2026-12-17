@@ -379,11 +379,23 @@ void fb_array_clear(fb_array_t* array);
 /// them. Panics at `location` when `capacity` is negative.
 void fb_array_reserve(fb_array_t* array, std::int64_t element_size, std::int64_t capacity,
                       const fb_location_t* location);
+/// Makes the array `count` elements long, for Resize, and gives the count it had. Growing makes
+/// room in one allocation, of just `count` when that's more than twice the room, and fills the
+/// new elements with copies of the `element_size` bytes at `fill`, which compiled code retains.
+/// Shrinking takes the count down, unless `releases`, when compiled code takes the elements off
+/// itself, releasing each one. Panics at `location` when `count` is negative.
+std::int64_t fb_array_resize(fb_array_t* array, std::int64_t element_size, std::int64_t count,
+                             const void* fill, std::int32_t releases,
+                             const fb_location_t* location);
 /// Gives back the room beyond the array's count.
 void fb_array_trim(fb_array_t* array, std::int64_t element_size);
 /// A new array of the same Class, with a copy of each element's bytes. Compiled code retains
 /// the references in them.
 fb_array_t* fb_array_clone(const fb_array_t* array, std::int64_t element_size);
+/// The same, of the elements from `from` up to `to`, which compiled code checked, for
+/// "array[from..to]".
+fb_array_t* fb_array_slice(const fb_array_t* array, std::int64_t element_size, std::int64_t from,
+                           std::int64_t to);
 /// A new String of a UInt8[]'s bytes, as fb_string_from_bytes() makes one, for std's code that
 /// makes text a byte at a time.
 fb_string_t* fb_string_from_array(const fb_array_t* bytes);

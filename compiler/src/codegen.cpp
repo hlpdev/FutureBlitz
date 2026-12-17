@@ -696,6 +696,8 @@ private:
     function_ref_t m_array_clone;
     function_ref_t m_array_reserve;
     function_ref_t m_array_trim;
+    function_ref_t m_array_slice;
+    function_ref_t m_array_resize;
     function_ref_t m_array_free;
     function_ref_t m_index_out_of_range;
     function_ref_t m_unsigned_index_out_of_range;
@@ -1674,6 +1676,9 @@ private:
         m_array_clone = declare("fb_array_clone", m_ptr, { m_ptr, m_i64 });
         m_array_reserve = declare("fb_array_reserve", m_void, { m_ptr, m_i64, m_i64, m_ptr });
         m_array_trim = declare("fb_array_trim", m_void, { m_ptr, m_i64 });
+        m_array_slice = declare("fb_array_slice", m_ptr, { m_ptr, m_i64, m_i64, m_i64 });
+        m_array_resize =
+            declare("fb_array_resize", m_i64, { m_ptr, m_i64, m_i64, m_ptr, m_i32, m_ptr });
         m_array_free = declare("fb_array_free", m_void, { m_ptr });
         m_index_out_of_range = declare("fb_index_out_of_range", m_void, { m_i64, m_i64, m_ptr });
         m_unsigned_index_out_of_range =
@@ -6103,6 +6108,16 @@ private:
             for_each_reference_in(copy, element, true);
             return copy;
         }
+        case runtime_function_t::ARRAY_SLICE: {
+            LLVMValueRef slice = call(m_array_slice, {
+                                                         array,
+                                                         size,
+                                                         to_int64(node.arguments[1]),
+                                                         to_int64(node.arguments[2]),
+                                                     });
+            for_each_reference_in(slice, element, true);
+            return slice;
+        }
         case runtime_function_t::ARRAY_CAPACITY: {
             LLVMValueRef capacity = LLVMBuildLoad2(
                 builder(), m_i64, LLVMBuildStructGEP2(builder(), m_array_type, array, 3, ""), "");
@@ -6115,9 +6130,71 @@ private:
         }
         case runtime_function_t::ARRAY_TRIM:
             return call(m_array_trim, { array, size });
+        case runtime_function_t::ARRAY_RESIZE:
+            return resize(array, element, node);
         default:
             std::unreachable();
         }
+    }
+
+    /// Resize: the runtime grows the array in one go, filling it with copies of the fill's bytes,
+    /// each of which this retains, or for elements without references, shrinks it. Elements with
+    /// them come off one at a time, each released after the count goes down past it, as RemoveAt
+    /// has it, so a Destroy that changes the array sees it whole.
+    LLVMValueRef resize(LLVMValueRef array, const type_id_t element, const runtime_call_t& node) {
+        LLVMTypeRef type = llvm_type(element);
+        LLVMValueRef count = to_int64(node.arguments[1]);
+        LLVMBasicBlockRef current = LLVMGetInsertBlock(builder());
+        LLVMPositionBuilderAtEnd(builder(), m_entry); // it has no terminator until the end
+        LLVMValueRef fill = LLVMBuildAlloca(builder(), type, "fill");
+        LLVMValueRef removed = LLVMBuildAlloca(builder(), type, "removed");
+        LLVMPositionBuilderAtEnd(builder(), current);
+        LLVMBuildStore(builder(), value_of(node.arguments[2]), fill);
+        const bool references = m_mir.types->has_references(element);
+        LLVMValueRef had = call(m_array_resize, {
+                                                    array,
+                                                    LLVMSizeOf(type),
+                                                    count,
+                                                    fill,
+                                                    LLVMConstInt(m_i32, references ? 1 : 0, 0),
+                                                    location(node.span.value_or(span_t{})),
+                                                });
+        if (!references) {
+            return had;
+        }
+
+        LLVMValueRef data = LLVMBuildLoad2(
+            builder(), m_ptr, LLVMBuildStructGEP2(builder(), m_array_type, array, 4, ""), "");
+        LLVMValueRef added =
+            LLVMBuildSelect(builder(), LLVMBuildICmp(builder(), LLVMIntSGT, count, had, ""),
+                            LLVMBuildSub(builder(), count, had, ""), LLVMConstInt(m_i64, 0, 0), "");
+        for_each_element(LLVMBuildGEP2(builder(), type, data, &had, 1, ""), type, added,
+                         [&](LLVMValueRef address) { for_each_reference(address, element, true); });
+
+        // While the count is more than asked for, it goes down one, and the element past it is
+        // copied out and released. Count and data are read each time, since a Destroy may change
+        // them.
+        LLVMBasicBlockRef head = add_block("shrink");
+        LLVMBasicBlockRef body = add_block("shrink_element");
+        LLVMBasicBlockRef done = add_block("shrunk");
+        LLVMBuildBr(builder(), head);
+        LLVMPositionBuilderAtEnd(builder(), head);
+        LLVMValueRef now = count_of(array);
+        LLVMBuildCondBr(builder(), LLVMBuildICmp(builder(), LLVMIntSGT, now, count, ""), body,
+                        done);
+        LLVMPositionBuilderAtEnd(builder(), body);
+        LLVMValueRef last = LLVMBuildSub(builder(), now, LLVMConstInt(m_i64, 1, 0), "");
+        LLVMBuildStore(builder(), last, LLVMBuildStructGEP2(builder(), m_array_type, array, 2, ""));
+        LLVMValueRef elements = LLVMBuildLoad2(
+            builder(), m_ptr, LLVMBuildStructGEP2(builder(), m_array_type, array, 4, ""), "");
+        LLVMBuildStore(builder(),
+                       LLVMBuildLoad2(builder(), type,
+                                      LLVMBuildGEP2(builder(), type, elements, &last, 1, ""), ""),
+                       removed);
+        for_each_reference(removed, element, false);
+        LLVMBuildBr(builder(), head);
+        LLVMPositionBuilderAtEnd(builder(), done);
+        return had;
     }
 
     /// The parts go in an array in the entry block, so a loop doesn't grow the stack.

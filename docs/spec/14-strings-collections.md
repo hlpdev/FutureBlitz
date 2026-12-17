@@ -224,6 +224,11 @@ Out-of-bounds access panics.
 - A `T[]`'s `Capacity` is how many elements it has room for before it needs more memory;
   `Reserve(capacity)` makes room for that many in all, and `TrimExcess()` gives back what's
   beyond its Count. Neither changes the elements. A negative capacity panics.
+- `Resize(count, fill)` makes a `T[]` `count` elements long at once: it takes elements off the
+  end, releasing each, and keeps the room, or adds copies of `fill`, growing the room in one go,
+  to just `count` when that's more than twice what it had, as adding does. A negative count
+  panics: "Resize takes a count that isn't negative, not -1". A slice copies its elements at once
+  too.
 - std/collections/array.fb gives a `T[]` the rest of the collections' Methods (below), and
   makes it an `Iterable<T>`, whose `Iterate()` gives its elements, so it goes where an
   `Iterable<T>` is expected, as it does where a `Printable` is, when its elements are.
@@ -280,7 +285,7 @@ collection.
 
 | Type | Members besides those |
 |---|---|
-| `T[]` | `Remove(value)`, the first equal one, giving whether there was one; `Sort()` when T is `Comparable`, or `Sort(before)`, in place and stable, `SortUnstable()` and `SortUnstable(before)`, a heap sort that makes no array, and `SortBy(key)` and `SortByDescending(key)`, whose `ThenBy(key)` and `ThenByDescending(key)` sort again where the keys so far tie; `Filter(keep)`, `Map(change)`, and `Find(test)` and `FindLast(test)`, which give a `T?`; `FindIndex`, `IndexOf`, `LastIndexOf`, and `BinarySearch`, which give an `Int?`, and `Any` and `All`; `First()` and `Last()`, which give a `T?`, `RemoveLast()`, and `TryRemoveLast()`; `AddAll(values)`, `InsertAll(index, values)`, `RemoveRange(start, count)`, `RemoveAll(test)`, which gives how many went, `Resize(count, fill)`, and `Fill(value)`; `Reverse()` and `Swap(a, b)`; `Distinct()`, `Join(separator)`, `Fold(start, combine)`, and `Reduce(combine)`; `View(start, finish)` and `AsReadOnly()` |
+| `T[]` | `Remove(value)`, the first equal one, giving whether there was one; `Sort()` when T is `Comparable`, or `Sort(before)`, in place and stable, `SortUnstable()` and `SortUnstable(before)`, a heap sort that makes no array, and `SortBy(key)` and `SortByDescending(key)`, whose `ThenBy(key)` and `ThenByDescending(key)` sort again where the keys so far tie; `Filter(keep)`, `Map(change)`, and `Find(test)` and `FindLast(test)`, which give a `T?`; `FindIndex`, `IndexOf`, `LastIndexOf`, and `BinarySearch`, which give an `Int?`, and `Any` and `All`; `First()` and `Last()`, which give a `T?`, `RemoveLast()`, and `TryRemoveLast()`; `AddAll(values)`, `InsertAll(index, values)`, `RemoveRange(start, count)`, `RemoveAll(test)`, which gives how many went, and `Fill(value)`; `Reverse()` and `Swap(a, b)`; `Distinct()`, `Join(separator)`, `Fold(start, combine)`, and `Reduce(combine)`; `View(start, finish)` and `AsReadOnly()` |
 | `Map<K, V>` | `Add(key, value)` adds or replaces, `TryAdd` only adds, and `AddAll(other)` adds another's; `map[key]` reads a value and `map[key] = value` adds or replaces one; `Get(key)` gives a `V?`, `Get(key, fallback)` a V, and `GetOrAdd(key, make)` adds what `make` gives when the key isn't there, as the key's value even if `make` added the key; `Update(key, change)` gives a key's value what `change` gives for it, unless `change` removed the key; `Remove(key)` and `RemoveWhere(test)`; `Keys()`; `Values()`; `Filter(keep)`, `Find(test)`, and `Any(test)` with a `Func(K, V): Bool`; `MapValues(change)`; `Reserve(count)` |
 | `Set<T>` | `Add(value)` gives whether it's new; `Remove(value)`; `Filter(keep)`; `Find(test)`; `Union`, `Intersect`, `Difference`, and `SymmetricDifference` make a new Set, and `AddAll`, `RemoveAll`, and `KeepOnly` change it, from any `Iterable<T>`; `IsSubsetOf`, `IsSupersetOf`, `Overlaps`, and `SetEquals`; `ToArray()` |
 | `Stack<T>` | `Push`, `Pop`, and `Peek`, at the top, and `TryPop` and `TryPeek`, which give a `T?`; it goes from the top down, and so does `ToArray()` |

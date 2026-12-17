@@ -24712,7 +24712,8 @@ private:
         }
     }
 
-    /// A T[]'s Methods: Add, Insert, RemoveAt, Clear, Reserve, TrimExcess, Contains, and Clone.
+    /// A T[]'s Methods: Add, Insert, RemoveAt, Clear, Reserve, TrimExcess, Resize, Contains, and
+    /// Clone.
     /// Their owner is the array type, and they have no declaration.
     const std::vector<symbol_id_t>& array_methods(const type_id_t type) {
         if (const auto found = m_array_methods.find(type); found != m_array_methods.end()) {
@@ -24744,6 +24745,8 @@ private:
         method("Clear", type_id_t::NONE, {});
         method("Reserve", type_id_t::NONE, { parameter("capacity", type_id_t::INT32) });
         method("TrimExcess", type_id_t::NONE, {});
+        method("Resize", type_id_t::NONE,
+               { parameter("count", type_id_t::INT32), parameter("fill", element) });
         method("Contains", type_id_t::BOOL, { parameter("value", element) });
         method("Clone", type, {});
         return m_array_methods[type] = std::move(methods);

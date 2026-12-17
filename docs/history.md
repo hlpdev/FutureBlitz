@@ -5,7 +5,7 @@ them while each was built. Newest first.
 
 ## After 1.5.2
 
-fb test's output, and fb-lsp's memory, for scpcb-x (2026-12-17).
+fb test's output, fb-lsp's memory, and arrays sized and copied at once, for scpcb-x (2026-12-17).
 
 - **Each test's line as it ends** (found-by-projects' "`fb test` saying each test's result as it
   ends"): fb test read the tests' report only once their program ended, so piped to a file it
@@ -45,6 +45,22 @@ fb test's output, and fb-lsp's memory, for scpcb-x (2026-12-17).
   checkouts of other commits, and a build's generated res.fb and cooked files, each told as VS
   Code's watcher tells it. It stayed between 3.6 and 7.8 GB, so what grew to 89 GB in the editor
   wasn't seen again; the limit bounds it, whatever it was.
+- **Resize at once** (found-by-projects' "std's `Array.Resize` adds, or takes off, one element at
+  a time"): std's Resize was a loop of RemoveAt or Add, a call an element and the room doubled
+  as it went, so sizing a `UInt8[]` for a file's bytes took 1.3 ms a megabyte in a release build.
+  It's a built-in Method now, beside Reserve and TrimExcess (MIR `ARRAY_RESIZE`): the runtime's
+  `fb_array_resize` grows the room once, to just the count when that's more than twice the room
+  it had, and fills the new elements with one memset, or copies of the fill that double each
+  time, and compiled code retains each copy where the elements have references. Shrinking takes
+  the count down at once, or, where they have references, one element at a time, each copied out
+  and released after the count goes past it, so a Destroy sees the array whole. 1 MB and back in
+  0.12 ms, 8 MB in 0.83, against 4.0 and 36 with 1.5.0's. A slice of a `T[]`, an Add an element
+  before, is one copy too (`ARRAY_SLICE`, `fb_array_slice`), and a String's Bytes and text
+  added to bytes (StringBuilder, `Encode` to UTF-8) are one copy each, not a push a byte
+  (`fb::runtime::append`). Tests: programs `array_resize` and `array_bulk_copies`, whose
+  Capacities were 1024 and 512 where they're 1000 and 300 now, on 97cf73de; codegen "an array's
+  Resize and slices are one call to the runtime, not one for each element", whose IR called
+  fb_array_push and fb_array_remove on 97cf73de; sema's Resize without an Import.
 
 
 ## 1.5.2

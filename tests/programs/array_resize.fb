@@ -1,0 +1,64 @@
+// Resize makes an array a count long in one go: growing takes one allocation, of just the count
+// from empty, and fills it with copies of the fill, retained; shrinking releases what it takes
+// off and keeps the room.
+Import std.core
+Import std.collections
+
+Local bytes: UInt8[] = []
+bytes.Resize(1000, 7)
+Print(bytes.Count, bytes.Capacity, bytes[0], bytes[999])
+// Growing past the room doubles it, as Add does, so growing a little at a time stays cheap.
+bytes.Resize(1001, 1)
+Print(bytes.Count, bytes.Capacity, bytes[999], bytes[1000])
+bytes.Resize(10, 0)
+Print(bytes.Count, bytes.Capacity, bytes[9])
+bytes.Resize(10, 3)
+bytes.Resize(0, 3)
+Print(bytes.Count, bytes)
+
+Struct Point
+    Field x: Int
+    Field y: Int64
+End Struct
+
+Local points: Point[] = [Point(1, 2)]
+points.Resize(4, Point(-1, 5000000000))
+Print(points.Count, points.Capacity, points[0].x, points[3].x, points[3].y)
+
+Class Thing
+    Field name: String
+
+    New(name: String)
+        Self.name = name
+    End New
+
+    Method Destroy()
+        Print("gone: {name}")
+    End Method
+End Class
+
+Local things: Thing[] = []
+things.Resize(3, Thing("a"))
+Print(things.Count, things[1].name, RefEquals(things[0], things[2]))
+things.Resize(1, Thing("b"))
+Print("shrunk to", things.Count)
+// The fill can be one of the array's own elements.
+things.Resize(4, things[0])
+things.Resize(0, things[0])
+Print("emptied")
+
+Local words: String[] = ["x"]
+words.Resize(3, "y" + words[0])
+Print(words)
+words.Resize(1, "")
+Print(words)
+
+Local maybe: String?[] = []
+maybe.Resize(2, Null)
+maybe.Resize(3, "z")
+Print(maybe.Count, maybe[0] ?? "none", maybe[2] ?? "none")
+
+Local nested: Int[][] = []
+nested.Resize(2, [1, 2])
+nested[0].Add(3)
+Print(nested)

@@ -1,0 +1,31 @@
+// A slice of a T[], a String's Bytes, and text added to bytes are each made in one allocation of
+// just what they hold, not grown an element at a time, and a slice's references are retained.
+Import std.core
+Import std.collections
+Import std.text
+
+Local bytes: UInt8[] = []
+bytes.Resize(1000, 9)
+Local part = bytes[100..400]
+Print(part.Count, part.Capacity, part[0], part[299])
+Local none = bytes[5..5]
+Print(none.Count, none)
+
+Local words = ["a", "b", "c", "d"]
+Local middle = words[1..3]
+words.Clear()
+Print(middle, middle.Capacity)
+
+// A fixed array's slice is a T[] too.
+Local fixed: Int[5] = [1, 2, 3, 4, 5]
+Print(fixed[1..4])
+
+Local text = "hello world"
+Print(text.Bytes.Count, text.Bytes.Capacity)
+Local encoded = Encode(text, TextEncoding.UTF8) ?? []
+Print(encoded.Count, encoded.Capacity)
+Local builder = StringBuilder()
+For i = 1 To 100
+    builder.Append("ab")
+End For
+Print(builder.ToString().Length)

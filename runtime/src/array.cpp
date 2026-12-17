@@ -1,4 +1,5 @@
 #include "fb/runtime.hpp"
+#include "internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 
 // Arrays: objects whose elements live in a buffer of their own, which grows as they're added.
 // Compiled code stores, retains, and releases the elements, since only it knows their type.
@@ -32,21 +34,21 @@ void* allocate(const std::int64_t count, const std::int64_t element_size) {
     return data;
 }
 
-/// Moves the elements to a buffer for `capacity` of them, which must hold the count. Reserve
-/// gives the place it was called from, which a panic for memory it can't have says, with how
-/// many elements it asked for.
+/// Moves the elements to a buffer for `capacity` of them, which must hold the count. Reserve and
+/// Resize give the place they were called from, which a panic for memory it can't have says,
+/// with which of them it was and how many elements it asked for.
 void resize_buffer(fb_array_t* array, const std::int64_t element_size, const std::int64_t capacity,
-                   const fb_location_t* reserved = nullptr) {
+                   const fb_location_t* called = nullptr, const char* method = "Reserve") {
     const auto out_of_memory = [&] {
-        if (reserved == nullptr) {
+        if (called == nullptr) {
             fb_panic("out of memory", nullptr);
         }
 
         std::array<char, 96> message{};
         std::snprintf(message.data(), message.size(),
-                      "out of memory: Reserve couldn't make room for %" PRId64 " elements",
+                      "out of memory: %s couldn't make room for %" PRId64 " elements", method,
                       capacity);
-        fb_panic(message.data(), reserved);
+        fb_panic(message.data(), called);
     };
 
     // More bytes than memory has would wrap around.
@@ -85,6 +87,32 @@ void reserve_one(fb_array_t* array, const std::int64_t element_size,
 /// Where the element at `index` is.
 void* element(const fb_array_t* array, const std::int64_t element_size, const std::int64_t index) {
     return static_cast<char*>(array->data) + bytes(index, element_size);
+}
+
+/// Copies the `element_size` bytes at `fill` to each of `count` elements from `first`: one
+/// memset when it's a byte or all zero bytes, and otherwise copies of what's filled so far,
+/// twice as many each time.
+void fill_elements(void* first, const std::int64_t count, const std::int64_t element_size,
+                   const void* fill) {
+    if (count == 0 || element_size == 0) {
+        return;
+    }
+
+    const auto* pattern = static_cast<const unsigned char*>(fill);
+    const std::span<const unsigned char> value(pattern, static_cast<std::size_t>(element_size));
+    if (element_size == 1 ||
+        std::ranges::all_of(value, [](const unsigned char b) { return b == 0; })) {
+        std::memset(first, pattern[0], bytes(count, element_size));
+        return;
+    }
+
+    auto* out = static_cast<unsigned char*>(first);
+    std::memcpy(out, pattern, bytes(1, element_size));
+    for (std::int64_t done = 1; done < count;) {
+        const std::int64_t more = std::min(done, count - done);
+        std::memcpy(out + bytes(done, element_size), out, bytes(more, element_size));
+        done += more;
+    }
 }
 
 } // namespace
@@ -144,6 +172,39 @@ void fb_array_reserve(fb_array_t* array, const std::int64_t element_size,
     }
 }
 
+std::int64_t fb_array_resize(fb_array_t* array, const std::int64_t element_size,
+                             const std::int64_t count, const void* fill,
+                             const std::int32_t releases, const fb_location_t* location) {
+    if (count < 0) {
+        std::array<char, 96> message{};
+        std::snprintf(message.data(), message.size(),
+                      "Resize takes a count that isn't negative, not %" PRId64, count);
+        fb_panic(message.data(), location);
+    }
+
+    if (count > max_count) {
+        fb_panic("an array holds at most 2147483647 elements", location);
+    }
+
+    const std::int64_t had = array->count;
+    if (count > had) {
+        // Twice the room, as adding one at a time gets, so growing a little at a time stays
+        // cheap.
+        if (count > array->capacity) {
+            resize_buffer(array, element_size,
+                          std::max(count, std::min(max_count, array->capacity * 2)), location,
+                          "Resize");
+        }
+
+        fill_elements(element(array, element_size, had), count - had, element_size, fill);
+        array->count = count;
+    } else if (releases == 0) {
+        array->count = count;
+    }
+
+    return had;
+}
+
 void fb_array_trim(fb_array_t* array, const std::int64_t element_size) {
     if (array->capacity > array->count) {
         resize_buffer(array, element_size, array->count);
@@ -154,6 +215,13 @@ fb_array_t* fb_array_clone(const fb_array_t* array, const std::int64_t element_s
     fb_array_t* copy = fb_array_new(array->header.type, element_size, array->count);
     std::memcpy(copy->data, array->data, bytes(array->count, element_size));
     return copy;
+}
+
+fb_array_t* fb_array_slice(const fb_array_t* array, const std::int64_t element_size,
+                           const std::int64_t from, const std::int64_t to) {
+    fb_array_t* slice = fb_array_new(array->header.type, element_size, to - from);
+    std::memcpy(slice->data, element(array, element_size, from), bytes(to - from, element_size));
+    return slice;
 }
 
 void fb_array_free(const fb_array_t* array) {
@@ -177,4 +245,21 @@ void fb_unsigned_index_out_of_range(const std::uint64_t index, const std::int64_
                   count == 1 ? "" : "s");
     fb_panic(message.data(), location);
 }
+}
+
+void* fb::runtime::append(fb_array_t* array, const std::int64_t element_size,
+                          const std::int64_t count) {
+    if (count > max_count - array->count) {
+        fb_panic("an array holds at most 2147483647 elements", nullptr);
+    }
+
+    const std::int64_t needed = array->count + count;
+    if (needed > array->capacity) {
+        resize_buffer(array, element_size,
+                      std::max(needed, std::min(max_count, array->capacity * 2)));
+    }
+
+    void* first = element(array, element_size, array->count);
+    array->count = needed;
+    return first;
 }

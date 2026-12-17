@@ -2878,6 +2878,8 @@ TEST_CASE("a T[]'s Count and Methods", "[sema]") {
     // Its Capacity is how many elements it has room for, which Reserve and TrimExcess change.
     CHECK(probe("Local a = [1]\nLocal x = a.Capacity") == "Int32");
     CHECK(errors_of("Local a = [1]\na.Reserve(10)\na.TrimExcess()").empty());
+    // Resize is built in too, so it needs no Import.
+    CHECK(errors_of("Local a = [1]\na.Resize(3, 0)").empty());
     CHECK(errors_of("Local a = [1]\na.Capacity = 3") ==
           errors_t{ "a.Capacity: an array's Capacity can't be set; use Reserve or TrimExcess" });
     CHECK(errors_of("Local a = [1]\nLocal n = a.Capacity()") ==

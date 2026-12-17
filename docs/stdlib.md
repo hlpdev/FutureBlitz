@@ -55,7 +55,7 @@ So far, std/ holds:
 | std/core/version.fb | `FB_VERSION`, the version of fb that built the program, like "1.4.0", and its numbers `FB_VERSION_MAJOR`, `FB_VERSION_MINOR`, and `FB_VERSION_PATCH`, as Consts, not `#If` symbols, from 1.4.0 on; the file holds them as written, CMake refuses to configure fb when they aren't the version it's built as, and fb refuses a std whose version isn't its own. FB_VERSION is the version of the fb that compiled the code that uses it, so a prebuilt library's own compiled Functions and Consts have the library's, and what's compiled with the program (generics, `@Inline` and Const Functions, default arguments) has the program's. |
 | std/core/value.fb | `Value`, data of any shape, and `ValueKind`, over the runtime's `fb_value_` functions for its text and paths |
 | std/core/load.fb | The attributes Load<T> and Save read, `Rename`, `RenameAll`, `Skip`, `Flatten`, `Renamed`, and `Strict`; `Loadable` and `Saveable`, for a type that converts itself; and the Package Functions the compiler's code for each type's Load and Save calls |
-| std/collections/array.fb | `T[]`'s `Remove`, `Sort`, `SortUnstable`, `SortBy`, `SortByDescending` (with `Sorting<T>`'s `ThenBy` and `ThenByDescending`), `Filter`, `Map`, `Find`, `FindLast`, `FindIndex`, `IndexOf`, `LastIndexOf`, `BinarySearch`, `Any`, `All`, `First`, `Last`, `RemoveLast`, `TryRemoveLast`, `AddAll`, `InsertAll`, `RemoveRange`, `RemoveAll`, `Resize`, `Fill`, `Reverse`, `Swap`, `Distinct`, `Join`, `Fold`, and `Reduce`; `Iterate()`, which makes a `T[]` an `Iterable<T>`, through `ArrayIterator<T>` |
+| std/collections/array.fb | `T[]`'s `Remove`, `Sort`, `SortUnstable`, `SortBy`, `SortByDescending` (with `Sorting<T>`'s `ThenBy` and `ThenByDescending`), `Filter`, `Map`, `Find`, `FindLast`, `FindIndex`, `IndexOf`, `LastIndexOf`, `BinarySearch`, `Any`, `All`, `First`, `Last`, `RemoveLast`, `TryRemoveLast`, `AddAll`, `InsertAll`, `RemoveRange`, `RemoveAll`, `Fill`, `Reverse`, `Swap`, `Distinct`, `Join`, `Fold`, and `Reduce`; `Iterate()`, which makes a `T[]` an `Iterable<T>`, through `ArrayIterator<T>` |
 | std/collections/view.fb | `ArrayView<T>`, which `items.View(a, b)` gives, and `ReadOnlyArray<T>`, `ReadOnlyMap<K, V>`, and `ReadOnlySet<T>`, which `AsReadOnly()` gives |
 | std/collections/map.fb | `Map<K, V>`, which `{key: value}` makes |
 | std/collections/set.fb | `Set<T>` |
@@ -404,11 +404,11 @@ file or URL in the default app.
 - Map and Set keep insertion order through removals (each entry links to the ones added
   before and after it).
   They're `==` by contents, and Hashable when their parts are.
-- `T[]`: `IndexOf`, `LastIndexOf`, `FindIndex`, `FindLast`, `Any`, `All`, `BinarySearch`;
-  `First`, `Last`, `RemoveLast`, `TryRemoveLast`; `AddAll`, `InsertAll`, `RemoveRange`,
-  `RemoveAll(test)`, `Resize(count, fill)`, `Fill`; `Reverse`, `Swap`, `SortUnstable` (in
-  place, making no array); `Distinct`, `Join(separator)`, `Fold`, `Reduce`; `Capacity`,
-  `Reserve`, `TrimExcess`. std.math adds `Shuffle` and `Sample`.
+- `T[]`: `IndexOf`, `LastIndexOf`, `FindIndex`, `FindLast`, `Any`, `All`, `BinarySearch`; `First`,
+  `Last`, `RemoveLast`, `TryRemoveLast`; `AddAll`, `InsertAll`, `RemoveRange`, `RemoveAll(test)`,
+  `Fill`; `Reverse`, `Swap`, `SortUnstable` (in place, making no array); `Distinct`,
+  `Join(separator)`, `Fold`, `Reduce`; and built in, `Capacity`, `Reserve`, `TrimExcess`, and
+  `Resize(count, fill)`, in one allocation and one fill. std.math adds `Shuffle` and `Sample`.
 - Sorting: `Sort()`, `Sort(before)`, `SortBy(key)`, `SortByDescending(key)`, and `ThenBy` and
   `ThenByDescending` for ties, stable and in place.
 - Views that don't copy: `items.View(a, b)` is an `ArrayView<T>` that keeps its array alive, and

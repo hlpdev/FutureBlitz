@@ -1,8 +1,8 @@
 //! Searching, sorting, reshaping, and the other Methods every array has.
 //!
 //! What every collection has, on T[], besides the built-in Add, Insert, RemoveAt, Clear, Contains,
-//! Clone, Reserve, TrimExcess, Count, and Capacity: searching, the ends, many elements at once,
-//! order, and shape. A lookup gives a T?, or a T?? where the elements can be Null, and what's
+//! Clone, Reserve, TrimExcess, Resize, Count, and Capacity: searching, the ends, many elements at
+//! once, order, and shape. A lookup gives a T?, or a T?? where the elements can be Null, and what's
 //! wrong with its arguments panics where it's called. A function given to one that changes the
 //! array changes what's left to go over, as in a For ... In, and an element it takes away panics
 //! where the Method was called.
@@ -11,8 +11,8 @@ Import std.core
 Import std.collections.map
 
 /// What every array has besides the built-in Add, Insert, RemoveAt, Clear, Contains, Clone,
-/// Reserve, TrimExcess, Count, and Capacity: searching, its ends, many elements at once, sorting,
-/// and reshaping.
+/// Reserve, TrimExcess, Resize, Count, and Capacity: searching, its ends, many elements at once,
+/// sorting, and reshaping.
 Extend T[]
     /// Removes the first element equal to `value`, and tells whether there was one.
     Public Method Remove(value: T): Bool
@@ -305,18 +305,6 @@ Extend T[]
             RemoveAt(Count - 1)
         End For
         Return removed
-    End Method
-
-    /// Makes the array `count` elements long, taking elements off the end or adding `fill`.
-    @PanicsAtCaller
-    Public Method Resize(count: Int, fill: T)
-        If count < 0 Then Panic("Resize takes a count that isn't negative, not {count}")
-        While Count > count
-            RemoveAt(Count - 1)
-        End While
-        While Count < count
-            Add(fill)
-        End While
     End Method
 
     /// Gives every element the `value`.

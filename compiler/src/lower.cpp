@@ -6327,6 +6327,11 @@ private:
         release_temporaries_from(mark); // the program stops, so they're only dropped
 
         start(ok);
+        // A T[]'s elements are copied at once; a fixed array's, which is a value, one at a time.
+        if (is_array(source_type)) {
+            return runtime_call(runtime_function_t::ARRAY_SLICE, { source, from, to }, type, true);
+        }
+
         const operand_t made = temporary(array_t{ .type = type }, type, true);
         const local_id_t at = add_local(type_id_t::INT64);
         emit(assign_t{ .target = at, .value = use_t{ .value = from } });
@@ -6629,6 +6634,9 @@ private:
             run(runtime_function_t::ARRAY_RESERVE, { array, arguments[1].value });
         } else if (method.name == "TrimExcess") {
             run(runtime_function_t::ARRAY_TRIM, { array });
+        } else if (method.name == "Resize") {
+            run(runtime_function_t::ARRAY_RESIZE,
+                { array, arguments[1].value, arguments[2].value });
         } else if (method.name == "Contains") {
             return contains(array, arguments[1].value, span);
         } else {

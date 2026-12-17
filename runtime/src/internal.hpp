@@ -15,6 +15,11 @@
 // rest calling io.cpp, so a program that does no I/O links none of libuv.
 namespace fb::runtime {
 
+/// Makes room for `count` more elements at the end of `array`, at least doubling the room when
+/// it needs more, and gives where the first of them goes, for the runtime to copy them in.
+/// Past the most an array holds, it panics.
+void* append(fb_array_t* array, std::int64_t element_size, std::int64_t count);
+
 /// A request the I/O thread starts on, whose Task a coroutine may be waiting for, so the main
 /// scheduler doesn't take that coroutine as stuck meanwhile.
 void start_request(const fb_task_t* task);

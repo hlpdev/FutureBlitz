@@ -353,3 +353,24 @@ TEST_CASE("each target's object files have the stack trace table's markers", "[c
         }
     }
 }
+
+TEST_CASE("an array's Resize and slices are one call to the runtime, not one for each element",
+          "[codegen]") {
+    const std::string_view program = "Import std.core\n"
+                                     "Import std.collections\n"
+                                     "Local bytes: UInt8[] = []\n"
+                                     "bytes.Resize(1000000, 0)\n"
+                                     "bytes.Resize(10, 1)\n"
+                                     "Local words: String[] = []\n"
+                                     "words.Resize(3, \"a\")\n"
+                                     "Print(bytes[2..5], words[1..3])\n";
+    for (const fb::build_mode_t mode : { fb::build_mode_t::DEBUG, fb::build_mode_t::RELEASE }) {
+        const std::string ir = ir_of(program, mode, "x86_64-w64-windows-gnu");
+        REQUIRE_FALSE(ir.empty());
+        INFO(ir);
+        CHECK(ir.contains("call i64 @fb_array_resize("));
+        CHECK(ir.contains("call ptr @fb_array_slice("));
+        CHECK_FALSE(ir.contains("call ptr @fb_array_push("));
+        CHECK_FALSE(ir.contains("call void @fb_array_remove("));
+    }
+}

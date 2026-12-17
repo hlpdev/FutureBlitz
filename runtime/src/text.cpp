@@ -108,9 +108,9 @@ fb_string_t* fb_text_from_utf8_lossy(const fb_array_t* bytes, const std::int64_t
 }
 
 void fb_text_append(fb_array_t* into, const fb_string_t* text) {
-    for (const char byte : text_of(text)) {
-        *static_cast<char*>(fb_array_push(into, 1, nullptr)) = byte;
-    }
+    const std::string_view bytes = text_of(text);
+    std::memcpy(fb::runtime::append(into, 1, static_cast<std::int64_t>(bytes.size())), bytes.data(),
+                bytes.size());
 }
 
 fb_string_t* fb_text_join(const fb_array_t* parts, const fb_string_t* separator) {

@@ -367,9 +367,9 @@ void fb_string_chars(const fb_string_t* string, fb_array_t* into) {
 }
 
 void fb_string_bytes(const fb_string_t* string, fb_array_t* into) {
-    for (const char byte : std::string_view(bytes_of(string), size_of(string))) {
-        *static_cast<char*>(fb_array_push(into, 1, nullptr)) = byte;
-    }
+    const std::size_t size = size_of(string);
+    std::memcpy(fb::runtime::append(into, 1, static_cast<std::int64_t>(size)), bytes_of(string),
+                size);
 }
 
 fb_string_t* fb_string_from_int(const std::int64_t value) {
