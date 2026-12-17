@@ -1,0 +1,405 @@
+// Times std's operations on whole Strings, arrays, Maps, Buffers, files, and encodings, at 1 MB
+// and 8 MB, so a change that makes one of them work an element at a time shows. It isn't run in
+// CI: run it by hand, in a release build, before and after a change to compare.
+//
+//     fb run --release tools/bench/bulk.fb -- [name ...] [-name ...]
+//
+// With names, only the cases whose names have one of them in them run, and a name after "-"
+// leaves out the cases that have it.
+//
+// Each line is a case, the time it took at each size, and how many times longer 8 MB took than
+// 1 MB, which is near 8 for work that grows with the input and well past it for work that
+// grows with its square.
+
+Import std.core
+Import std.collections
+Import std.compress
+Import std.crypto
+Import std.data
+Import std.ffi
+Import std.io
+Import std.os
+Import std.text
+Import std.time
+
+Global seed: UInt64 = 12345
+
+// The next of a run of numbers that look random, below `bound`.
+Function NextBelow(bound: Int): Int
+    seed = seed.WrappingMultiply(6364136223846793005).WrappingAdd(1442695040888963407)
+    Return ((seed >> 33) % (bound As UInt64)) As Int
+End Function
+
+Global texts = Map<Int, String>()
+Global byteArrays = Map<Int, UInt8[]>()
+Global intArrays = Map<Int, Int[]>()
+
+// `count` bytes of text: words of letters, with a space, a comma, or a line break after each.
+// Each count's is made once, before a case is timed.
+Function TextOf(count: Int): String
+    Return texts.GetOrAdd(count, Function() => MakeText(count))
+End Function
+
+// `count` bytes that look random, but compress a little, as a file's do, in an array of their own.
+Function BytesOf(count: Int): UInt8[]
+    Return byteArrays.GetOrAdd(count, Function() => MakeBytes(count)).Clone()
+End Function
+
+// `count` Ints that look random, in an array of their own.
+Function IntsOf(count: Int): Int[]
+    Return intArrays.GetOrAdd(count, Function() => MakeInts(count)).Clone()
+End Function
+
+Function MakeText(count: Int): String
+    Local bytes: UInt8[] = []
+    bytes.Reserve(count)
+    While bytes.Count < count
+        For i = 0 Until 3 + NextBelow(6)
+            bytes.Add((97 + NextBelow(26)) As UInt8)
+        End For
+
+        Local after = NextBelow(10)
+        bytes.Add(after == 0 ? 10 : after < 4 ? 44 : 32)
+    End While
+
+    bytes.Resize(count, 32)
+    Return String.FromUtf8(bytes) ?? ""
+End Function
+
+Function MakeBytes(count: Int): UInt8[]
+    Local bytes: UInt8[] = []
+    bytes.Reserve(count)
+    For i = 0 Until count
+        bytes.Add((NextBelow(64) + (i % 7) * 16) As UInt8)
+    End For
+    Return bytes
+End Function
+
+Function MakeInts(count: Int): Int[]
+    Local ints: Int[] = []
+    ints.Reserve(count)
+    For i = 0 Until count
+        ints.Add(NextBelow(1000000000))
+    End For
+    Return ints
+End Function
+
+// Whether the command line picks the case `name`.
+Function Picked(name: String): Bool
+    Local arguments = Process.Arguments()
+    Local wanted = arguments.Filter(Function(a: String) => !a.StartsWith("-"))
+    If arguments.Any(Function(a: String) => a.StartsWith("-") &&
+                     name.Contains(a.Slice(1, a.Length)))
+        Return False
+    End If
+
+    Return wanted.Count == 0 || wanted.Any(Function(a: String) => name.Contains(a))
+End Function
+
+// How long `work` takes on `bytes` bytes of input, in milliseconds.
+Function Time(work: Func(Int), bytes: Int): Double
+    Local watch = Stopwatch.StartNew()
+    work(bytes)
+    Return watch.Elapsed.TotalMilliseconds
+End Function
+
+// Times `work` at 1 MB and 8 MB, and prints a line for it. One that takes more than 5 seconds
+// at 1 MB isn't run at 8 MB.
+Function Bench(name: String, work: Func(Int))
+    If !Picked(name) Then Return
+    // The inputs are made first, so only the work is timed.
+    For size In [1 << 20, 8 << 20]
+        For divisor In [1, 2, 4, 8, 16]
+            TextOf(size / divisor)
+            byteArrays.GetOrAdd(size / divisor, Function() => MakeBytes(size / divisor))
+            intArrays.GetOrAdd(size / divisor, Function() => MakeInts(size / divisor))
+        End For
+    End For
+
+    Local small = Time(work, 1 << 20)
+    If small > 5000
+        Print("{name.PadRight(32)} {small:.1} ms  (8 MB skipped)")
+        Flush()
+        Return
+    End If
+
+    Local large = Time(work, 8 << 20)
+    Local ratio = large / Max(small, 0.001)
+    Print("{name.PadRight(32)} {small:.1} ms  {large:.1} ms  x{ratio:.1}")
+    Flush()
+End Function
+
+Print("{"case".PadRight(32)} 1 MB       8 MB        ratio")
+
+// Strings.
+Bench("StringBuilder.Append", Function(n: Int)
+    Local text = StringBuilder()
+    For i = 0 Until n / 8
+        text.Append("abcdefg,")
+    End For
+    Local _built = text.ToString()
+End Function)
+Bench("StringBuilder.Insert", Function(n: Int)
+    Local text = StringBuilder(TextOf(n / 2))
+    text.Insert(0, TextOf(n / 2))
+End Function)
+Bench("StringBuilder.Remove", Function(n: Int)
+    Local text = StringBuilder(TextOf(n))
+    text.Remove(0, n / 2)
+End Function)
+Bench("String.Join", Function(n: Int)
+    Local parts: String[] = []
+    parts.Resize(n / 8, "abcdefg")
+    Local _joined = ",".Join(parts)
+End Function)
+Bench("Int[].Join", Function(n: Int)
+    Local ints = IntsOf(n / 8)
+    Local _joined = ints.Join(",")
+End Function)
+Bench("String.Split", Function(n: Int)
+    Local _parts = TextOf(n).Split(",")
+End Function)
+Bench("String.SplitLines", Function(n: Int)
+    Local _lines = TextOf(n).SplitLines()
+End Function)
+Bench("String.SplitWhitespace", Function(n: Int)
+    Local _words = TextOf(n).SplitWhitespace()
+End Function)
+Bench("String.Replace", Function(n: Int)
+    Local _replaced = TextOf(n).Replace(",", ";;")
+End Function)
+Bench("String.FindAll", Function(n: Int)
+    Local _found = TextOf(n).FindAll(" ")
+End Function)
+Bench("String.ToUpper", Function(n: Int)
+    Local _upper = TextOf(n).ToUpper()
+End Function)
+Bench("String.Repeated", Function(n: Int)
+    Local _repeated = "abcdefgh".Repeated(n / 8)
+End Function)
+Bench("String.Chars", Function(n: Int)
+    Local _chars = TextOf(n).Chars
+End Function)
+Bench("String.Bytes and FromUtf8", Function(n: Int)
+    Local _text = String.FromUtf8(TextOf(n).Bytes)
+End Function)
+
+// Arrays.
+Bench("UInt8[].Add", Function(n: Int)
+    Local bytes: UInt8[] = []
+    For i = 0 Until n
+        bytes.Add(i As UInt8)
+    End For
+End Function)
+Bench("UInt8[].Clone", Function(n: Int)
+    Local _copy = BytesOf(n).Clone()
+End Function)
+Bench("String[].Clone", Function(n: Int)
+    Local parts: String[] = []
+    parts.Resize(n / 8, "abcdefg")
+    Local _copy = parts.Clone()
+End Function)
+Bench("UInt8[].AddAll", Function(n: Int)
+    Local bytes = BytesOf(n / 2)
+    bytes.AddAll(BytesOf(n / 2))
+End Function)
+Bench("UInt8[].InsertAll", Function(n: Int)
+    Local bytes = BytesOf(n / 2)
+    bytes.InsertAll(0, BytesOf(n / 2))
+End Function)
+Bench("UInt8[].RemoveRange", Function(n: Int)
+    Local bytes = BytesOf(n)
+    bytes.RemoveRange(0, n / 2)
+End Function)
+Bench("UInt8[].RemoveAll", Function(n: Int)
+    Local bytes = BytesOf(n)
+    bytes.RemoveAll(Function(b: UInt8) => b % 2 == 1)
+End Function)
+Bench("String[].RemoveRange", Function(n: Int)
+    Local parts: String[] = []
+    parts.Resize(n / 8, "abcdefg")
+    parts.RemoveRange(0, parts.Count / 2)
+End Function)
+Bench("UInt8[].Reverse", Function(n: Int)
+    BytesOf(n).Reverse()
+End Function)
+Bench("UInt8[].Fill", Function(n: Int)
+    BytesOf(n).Fill(7)
+End Function)
+Bench("UInt8[].Resize", Function(n: Int)
+    Local bytes: UInt8[] = []
+    bytes.Resize(n, 7)
+End Function)
+Bench("UInt8[] slice", Function(n: Int)
+    Local bytes = BytesOf(n)
+    Local _half = bytes[0..n / 2]
+End Function)
+Bench("Int[].Sort", Function(n: Int)
+    IntsOf(n / 4).Sort()
+End Function)
+Bench("Int[].SortUnstable", Function(n: Int)
+    IntsOf(n / 4).SortUnstable()
+End Function)
+Bench("Int[].Filter", Function(n: Int)
+    Local _kept = IntsOf(n / 4).Filter(Function(i: Int) => i % 2 == 0)
+End Function)
+Bench("Int[].Map", Function(n: Int)
+    Local _changed = IntsOf(n / 4).Map(Function(i: Int) => i + 1)
+End Function)
+Bench("Int[].Distinct", Function(n: Int)
+    Local _distinct = IntsOf(n / 16).Distinct()
+End Function)
+
+// Maps and Sets.
+Bench("Map<Int, Int>.Add", Function(n: Int)
+    Local map = Map<Int, Int>()
+    For i = 0 Until n / 16
+        map.Add(i, i)
+    End For
+End Function)
+Bench("Map<Int, Int>.Clone", Function(n: Int)
+    Local map = Map<Int, Int>()
+    map.Reserve(n / 16)
+    For i = 0 Until n / 16
+        map.Add(i, i)
+    End For
+    Local _copy = map.Clone()
+    Local _keys = map.Keys()
+    map.Clear()
+End Function)
+Bench("Set<Int>.Add", Function(n: Int)
+    Local set = Set<Int>()
+    For i = 0 Until n / 16
+        set.Add(i)
+    End For
+End Function)
+
+// Buffers and streams.
+Bench("Buffer<UInt8>.ToArray", Function(n: Int)
+    Local _bytes = Buffer<UInt8>(n).ToArray()
+End Function)
+Bench("Buffer<Int32>.ToArray", Function(n: Int)
+    Local _ints = Buffer<Int32>(n / 4).ToArray()
+End Function)
+Bench("Buffer<UInt8>.From", Function(n: Int)
+    Local _buffer = Buffer<UInt8>.From(BytesOf(n))
+End Function)
+Bench("MemoryStream write and ReadAll", Function(n: Int)
+    Try
+        Local stream = MemoryStream()
+        Try stream.WriteBytes(BytesOf(n))
+        Try stream.Seek(0, SeekOrigin.START)
+        Local _all = Try ReadAll(stream)
+    Catch e
+        Panic(e.Message)
+    End Try
+End Function)
+
+// Files.
+Local folder = Try TempDir()
+Bench("File.WriteBytes and ReadBytes", Function(n: Int)
+    Try
+        Local path = folder.Path / "bytes"
+        Try File.WriteBytes(path, BytesOf(n))
+        Local _bytes = Try File.ReadBytes(path)
+    Catch e
+        Panic(e.Message)
+    End Try
+End Function)
+Bench("File.WriteText and ReadText", Function(n: Int)
+    Try
+        Local path = folder.Path / "text"
+        Try File.WriteText(path, TextOf(n))
+        Local _text = Try File.ReadText(path)
+    Catch e
+        Panic(e.Message)
+    End Try
+End Function)
+Bench("File.ReadLines", Function(n: Int)
+    Try
+        Local path = folder.Path / "lines"
+        Try File.WriteText(path, TextOf(n))
+        Local _lines = Try File.ReadLines(path)
+    Catch e
+        Panic(e.Message)
+    End Try
+End Function)
+Try folder.Close()
+
+// Encodings.
+Bench("Base64.Encode", Function(n: Int)
+    Local _text = Base64.Encode(BytesOf(n))
+End Function)
+Bench("Base64.Decode", Function(n: Int)
+    Local _bytes = Base64.Decode(Base64.Encode(BytesOf(n)))
+End Function)
+Bench("Hex.Encode", Function(n: Int)
+    Local _text = Hex.Encode(BytesOf(n))
+End Function)
+Bench("Hex.Decode", Function(n: Int)
+    Local _bytes = Hex.Decode(Hex.Encode(BytesOf(n)))
+End Function)
+Bench("Sha256.Hash", Function(n: Int)
+    Local _hash = Sha256.Hash(BytesOf(n))
+End Function)
+
+// Compression.
+Bench("Gzip.Compress and Decompress", Function(n: Int)
+    Try
+        Local _bytes = Try Gzip.Decompress(Gzip.Compress(BytesOf(n)))
+    Catch e
+        Panic(e.Message)
+    End Try
+End Function)
+Bench("Zstd.Compress and Decompress", Function(n: Int)
+    Try
+        Local _bytes = Try Zstd.Decompress(Zstd.Compress(BytesOf(n)))
+    Catch e
+        Panic(e.Message)
+    End Try
+End Function)
+Bench("CoderWriter and CoderReader", Function(n: Int)
+    Try
+        Local memory = MemoryStream()
+        Local writer = CoderWriter(memory, GzipCompressor())
+        Try writer.WriteBytes(BytesOf(n))
+        Try writer.Finish()
+        Local reader = CoderReader(MemoryStream(memory.ToArray()), GzipDecompressor())
+        Local _bytes = Try ReadAll(reader)
+    Catch e
+        Panic(e.Message)
+    End Try
+End Function)
+
+// Data.
+Bench("Json.Write and Read", Function(n: Int)
+    Try
+        Local values: Value[] = []
+        For i = 0 Until n / 8
+            values.Add(Value(i As Int64))
+        End For
+        Local text = Json.Write(Value(values))
+        Local _read = Try Json.Read(text)
+    Catch e
+        Panic(e.Message)
+    End Try
+End Function)
+Bench("Json.Write of strings", Function(n: Int)
+    Local values: Value[] = []
+    For i = 0 Until n / 16
+        values.Add(Value("abcdefgh"))
+    End For
+    Local _text = Json.Write(Value(values))
+End Function)
+Bench("MessagePack.Write and Read", Function(n: Int)
+    Try
+        Local values: Value[] = []
+        For i = 0 Until n / 8
+            values.Add(Value(i As Int64))
+        End For
+        Local bytes = MessagePack.Write(Value(values))
+        Local _read = Try MessagePack.Read(bytes)
+    Catch e
+        Panic(e.Message)
+    End Try
+End Function)

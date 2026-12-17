@@ -5,6 +5,13 @@ them while each was built. Newest first.
 
 ## After 1.5.3
 
+Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (2026-12-17).
+
+- **A benchmark** (tools/bench/bulk.fb): times 52 of std's operations on whole Strings, arrays,
+  Maps, Sets, Buffers, streams, files, Base64 and hex, compression, JSON, and MessagePack, at 1 MB
+  and 8 MB of input, made before the timing starts, and prints how many times longer 8 MB took.
+  It's run by hand, `fb run --release tools/bench/bulk.fb -- [name ...] [-name ...]`, not in CI.
+
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 
 - **Extracting** (found-by-projects' "Extracting a tar, gzip'd or not, or a zip into a folder"): std
