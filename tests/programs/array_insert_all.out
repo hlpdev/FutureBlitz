@@ -1,0 +1,13 @@
+110 110 1 2 2 1 1
+[a, b, a, b, c, d, e, c, d, e]
+10
+a
+b
+c
+d
+gone: a
+cleared
+gone: b
+gone: c
+gone: d
+done

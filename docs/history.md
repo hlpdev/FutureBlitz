@@ -11,6 +11,11 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   Maps, Sets, Buffers, streams, files, Base64 and hex, compression, JSON, and MessagePack, at 1 MB
   and 8 MB of input, made before the timing starts, and prints how many times longer 8 MB took.
   It's run by hand, `fb run --release tools/bench/bulk.fb -- [name ...] [-name ...]`, not in CI.
+- **InsertAll**: an array's InsertAll called Insert for each value, which moved everything after
+  the index each time, so inserting 4 MB into 4 MB took minutes; StringBuilder.Insert is an
+  InsertAll on its bytes. It grows the array once, with Resize, moves the elements after the index
+  up once, then sets the values: 9.0 ms at 8 MB. Test: program `array_insert_all`, where 100 bytes
+  inserted into 10 left a Capacity of 160 before, from doubling, and leave 110.
 
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 
