@@ -1,0 +1,324 @@
+//! Extracting a tar or a zip into a folder.
+//!
+//! A TarReader's and a ZipReader's ExtractTo: each folder made, each file written, with its mode,
+//! each symbolic link made, and a tar's hard link written as a copy of its file. Every entry's
+//! path is checked before anything is written: one that starts at a root or a drive, or has a
+//! "..", or goes through a link, and a link whose target starts at a root, leaves the folder, or
+//! goes through another link, are refused, with an IOError of INVALID_PATH, as is a path that
+//! goes through a link already in the folder.
+//!
+//! # Examples
+//!
+//! ```
+//! # Import std.compress
+//! # Import std.io
+//! Local writer = TarWriter()
+//! writer.Add("tool/bin/run", "run".Bytes, mode: 0o755)
+//! Local folder = Try TempDir()
+//! Try (Try Tar.Read(Try writer.Finish())).ExtractTo(folder.Path)
+//! Expect((Try File.ReadText(folder.Path / "tool/bin/run")) == "run")
+//! Try folder.Close()
+//! ```
+
+Import std.core
+Import std.collections.array
+Import std.collections.map
+Import std.collections.set
+Import std.compress.archive
+Import std.compress.tar
+Import std.compress.zip
+Import std.io.dir
+Import std.io.file
+Import std.io.path
+Import std.text
+
+/// Extracting a tar into a folder, with its modes and links.
+Extend TarReader
+    /// Extracts the tar's entries into `folder`, which it makes when it isn't there: each folder,
+    /// each file, with its mode but the setuid, setgid, and sticky bits, each symbolic link, and
+    /// each hard link as a copy of its file. Of the entries with one name, the last is extracted,
+    /// and a file or link already there is replaced. Windows has no modes, so it leaves them, and
+    /// makes a symbolic link only in Developer Mode or for an administrator, and otherwise throws
+    /// an IOError of PERMISSION_DENIED. An entry whose path starts at a root or a drive, has a
+    /// "..", or goes through a link, a link whose target starts at a root, leaves the folder, or
+    /// goes through another link, and a hard link to no earlier file are refused before anything
+    /// is written, with an IOError of INVALID_PATH, as is a path through a link already in the
+    /// folder.
+    Public Method ExtractTo(folder: Path) Throws IOError
+        Local entries = Entries.ToArray()
+        Local hard: Bool[] = []
+        For i = 0 Until entries.Count
+            hard.Add(IsHardLink(i))
+        End For
+
+        Local plan = Try PlanOf(entries, hard, folder)
+        Try Start(folder, plan)
+        For step In plan
+            If step.Kind == StepKind.FILE Then Try WriteFile(folder, step, Try ReadAt(step.Source))
+        End For
+        Try Finish(folder, plan)
+    End Method
+End Extend
+
+/// Extracting a zip into a folder, with its modes and links.
+Extend ZipReader
+    /// Extracts the zip's entries into `folder`, as a TarReader's ExtractTo does. A zip made on
+    /// Windows has no modes, so its files have the OS's.
+    Public Method ExtractTo(folder: Path) Throws IOError
+        Local entries = Entries.ToArray()
+        Local hard: Bool[] = []
+        hard.Resize(entries.Count, False)
+        Local plan = Try PlanOf(entries, hard, folder)
+        Try Start(folder, plan)
+        For step In plan
+            If step.Kind == StepKind.FILE Then Try WriteFile(folder, step, Try ReadAt(step.Source))
+        End For
+        Try Finish(folder, plan)
+    End Method
+End Extend
+
+/// What extracting an entry makes.
+Enum StepKind
+    FOLDER
+    FILE
+    LINK
+End Enum
+
+/// An entry to extract: what it makes, the names of its path from the folder, its name in the
+/// archive, the entry whose bytes a file is, a hard link's file's, its mode, a link's target, and
+/// the folders, from the folder, that the target goes through.
+Class Step
+    Field Kind: StepKind
+    Field Names: String[]
+    Field Name: String
+    Field Source: Int
+    Field Mode: Int?
+    Field Target: String
+    Field Through: String[] = []
+
+    New(kind: StepKind, names: String[], name: String, source: Int, mode: Int?, target: String)
+        Kind = kind
+        Names = names
+        Name = name
+        Source = source
+        Mode = mode
+        Target = target
+    End New
+
+    /// Its path from the folder.
+    Method Relative(): String => "/".Join(Names)
+End Class
+
+/// What's extracted, in the archive's order, the last of each name's entries, after the paths
+/// are checked: in the archive, and then in the folder, for links already there.
+Function PlanOf(entries: ArchiveEntry[], hard: Bool[], folder: Path): Step[] Throws IOError
+    Local steps: Step[] = []
+    // Each path's last step.
+    Local latest = Map<String, Int>()
+    For i, entry In entries
+        Local names = Try NamesOf(entry.Name, entry.Name, "'{entry.Name}'")
+        // The folder itself is made anyway.
+        If names.Count == 0 Then Continue
+        Local step = Step(StepKind.FILE, names, entry.Name, i, entry.Mode, "")
+        If entry.Kind == ArchiveEntryKind.FOLDER
+            step.Kind = StepKind.FOLDER
+        ElseIf entry.Kind == ArchiveEntryKind.LINK && hard[i]
+            Local what = "the hard link '{entry.Name}'"
+            Local target = Try NamesOf(entry.Target, entry.Name, what,
+                                       "its target '{entry.Target}'")
+            Local found = latest.Get("/".Join(target)) ?? -1
+            If found < 0 || steps[found].Kind != StepKind.FILE
+                Throw Refused(entry.Name, "can't extract {what}: the archive has no file " +
+                              "'{entry.Target}' before it")
+            End If
+
+            step.Source = steps[found].Source
+            If step.Mode == Null Then step.Mode = steps[found].Mode
+        ElseIf entry.Kind == ArchiveEntryKind.LINK
+            step.Through = Try CheckTarget(names, entry.Target, entry.Name)
+            step.Kind = StepKind.LINK
+            step.Target = entry.Target.Replace("\\", "/")
+        End If
+
+        latest["/".Join(names)] = steps.Count
+        steps.Add(step)
+    End For
+
+    // The links' paths in lower case, since a folder on Windows or macOS may not tell case apart.
+    Local kept: Step[] = []
+    Local links = Set<String>()
+    For i, step In steps
+        If latest[step.Relative()] != i Then Continue
+        kept.Add(step)
+        If step.Kind == StepKind.LINK Then links.Add(step.Relative().ToLower())
+    End For
+
+    // Links are made last, so no file is written through one, nor is a link made through another,
+    // nor does a link's target go through one, as "b/.." does when b links to the folder.
+    Local checked = Set<String>()
+    For step In kept
+        For count = 1 Until step.Names.Count
+            Local relative = "/".Join(step.Names[0..count])
+            If links.Contains(relative.ToLower())
+                Throw Refused(step.Name, "can't extract '{step.Name}': its path goes through " +
+                              "the link '{relative}'")
+            End If
+        End For
+
+        For relative In step.Through
+            If links.Contains(relative.ToLower())
+                Throw Refused(step.Name, "can't extract the link '{step.Name}': its target " +
+                              "'{step.Target}' goes through the link '{relative}'")
+            End If
+        End For
+
+        Try CheckFolder(folder, step, checked)
+    End For
+    Return kept
+End Function
+
+/// The names of a path in an archive, without "" and ".", or an IOError that the entry named
+/// `name`, `what`, can't be extracted when the path starts at a root or a drive, or has a "..",
+/// as `path` says it.
+Function NamesOf(text: String, name: String, what: String,
+                 path: String = "its path"): String[] Throws IOError
+    If IsRooted(text) Then Throw Refused(name, "can't extract {what}: {path} is absolute")
+    Local names: String[] = []
+    For part In text.Replace("\\", "/").Split("/")
+        If part == "" || part == "." Then Continue
+        If part == ".." Then Throw Refused(name, "can't extract {what}: {path} leaves the folder")
+        names.Add(part)
+    End For
+    Return names
+End Function
+
+/// Whether a path starts at a root, "/" or "\", or a drive, like "C:".
+Function IsRooted(text: String): Bool
+    Local bytes = text.Bytes
+    Return text.StartsWith("/") || text.StartsWith("\\") || (bytes.Count >= 2 && bytes[1] == 0x3a)
+End Function
+
+/// An IOError of INVALID_PATH for the entry named `name`.
+Function Refused(name: String, message: String): IOError
+    Return IOError(IOErrorKind.INVALID_PATH, message, name)
+End Function
+
+/// The folders, from the folder, that the target of the link at `names` goes through, from the
+/// link's own, or an IOError when it starts at a root or a drive, or leaves the folder.
+Function CheckTarget(names: String[], target: String, name: String): String[] Throws IOError
+    Local what = "can't extract the link '{name}': its target '{target}'"
+    If target == "" Then Throw Refused(name, "{what} is empty")
+    If IsRooted(target) Then Throw Refused(name, "{what} is absolute")
+    Local parts: String[] = []
+    For part In target.Replace("\\", "/").Split("/")
+        If part != "" && part != "." Then parts.Add(part)
+    End For
+
+    // The link's own folder, which its own path's check covers, and then each one after it that a
+    // part goes into or out of.
+    Local at = names[0..names.Count - 1]
+    Local through: String[] = []
+    For i, part In parts
+        If i > 0 && at.Count > 0 Then through.Add("/".Join(at))
+        If part == ".."
+            If at.Count == 0 Then Throw Refused(name, "{what} leaves the folder")
+            at.RemoveLast()
+        Else
+            at.Add(part)
+        End If
+    End For
+    Return through
+End Function
+
+/// An IOError when the step's path goes through a link already in the folder, or for a folder,
+/// is one. `checked` holds the folders found not to be links.
+Function CheckFolder(folder: Path, step: Step, checked: Set<String>) Throws IOError
+    Local last = step.Kind == StepKind.FOLDER ? step.Names.Count : step.Names.Count - 1
+    For count = 1 To last
+        Local relative = "/".Join(step.Names[0..count])
+        If checked.Contains(relative) Then Continue
+        If IsLink(folder / relative)
+            Throw Refused(step.Name, "can't extract '{step.Name}': its path goes through the " +
+                          "link '{relative}', which is in the folder already")
+        End If
+
+        checked.Add(relative)
+    End For
+End Function
+
+/// Whether there's a link at `path`, whatever it points to, and whether that's there.
+Function IsLink(path: Path): Bool
+    Local found = Try? File.Metadata(path, followLinks: False)
+    Return found != Null && found.IsLink()
+End Function
+
+/// Removes a file or link at the step's path, for one to replace it.
+Function Cleared(path: Path) Throws IOError
+    Local found = Try? File.Metadata(path, followLinks: False)
+    If found != Null && !found.IsDirectory() Then Try File.Delete(path)
+End Function
+
+/// Writes a file's bytes, with its mode, replacing what's there.
+Function WriteFile(folder: Path, step: Step, bytes: UInt8[]) Throws IOError
+    Local path = folder / step.Relative()
+    Try Dir.CreateAll(path.Parent())
+    Try Cleared(path)
+    Try File.WriteBytes(path, bytes)
+    Local mode = step.Mode
+    If mode != Null Then Try File.SetMode(path, mode & 0o777)
+End Function
+
+/// Makes the folder and its folders, before the files are written. A folder that's there already,
+/// as an earlier extract may have left it with a mode that keeps what's in it from changing, is
+/// its owner's to change until Finish sets its mode, shallowest first.
+Function Start(folder: Path, plan: Step[]) Throws IOError
+    Try Dir.CreateAll(folder)
+    Local folders = FoldersOf(plan)
+    folders.Sort(Function(a: Step, b: Step) => a.Names.Count < b.Names.Count)
+    For step In folders
+        Local path = folder / step.Relative()
+        If Dir.Exists(path) Then Try File.SetMode(path, 0o700)
+    End For
+
+    For step In plan
+        If step.Kind == StepKind.FOLDER Then Try Dir.CreateAll(folder / step.Relative())
+    End For
+End Function
+
+/// The plan's folders that have a mode.
+Function FoldersOf(plan: Step[]): Step[]
+    Local folders: Step[] = []
+    For step In plan
+        If step.Kind == StepKind.FOLDER && step.Mode != Null Then folders.Add(step)
+    End For
+    Return folders
+End Function
+
+/// Makes the links, after the files are written, checking each one's path again, since a name
+/// may be another's in another case, then sets the folders' modes, deepest first, as a folder's
+/// may keep what's in it from changing.
+Function Finish(folder: Path, plan: Step[]) Throws IOError
+    For step In plan
+        If step.Kind == StepKind.LINK
+            Local checked = Set<String>()
+            Try CheckFolder(folder, step, checked)
+            For relative In step.Through
+                If IsLink(folder / relative)
+                    Throw Refused(step.Name, "can't extract the link '{step.Name}': its target " +
+                                  "'{step.Target}' goes through the link '{relative}'")
+                End If
+            End For
+
+            Local path = folder / step.Relative()
+            Try Dir.CreateAll(path.Parent())
+            Try Cleared(path)
+            Try File.CreateLink(path, step.Target)
+        End If
+    End For
+
+    Local folders = FoldersOf(plan)
+    folders.Sort(Function(a: Step, b: Step) => a.Names.Count > b.Names.Count)
+    For step In folders
+        Try File.SetMode(folder / step.Relative(), (step.Mode ?? 0) & 0o777)
+    End For
+End Function

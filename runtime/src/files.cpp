@@ -779,6 +779,56 @@ std::int64_t set_read_only(const request_t& request) {
                        static_cast<int>(mode & 07777U), nullptr);
 }
 
+std::int64_t set_mode(const request_t& request) {
+    if (has_nul(request.path)) {
+        return UV_EINVAL;
+    }
+
+    uv_stat_t stat{};
+    if (const std::int64_t found = stat_path(request.path, true, stat); found < 0) {
+        return found;
+    }
+
+#ifdef _WIN32
+    // Windows has no modes: SetMode only checks the file's there.
+    return 0;
+#else
+    fs_t call;
+    return uv_fs_chmod(nullptr, call.get(), fb::runtime::os_path(request.path).c_str(),
+                       static_cast<int>(request.number), nullptr);
+#endif
+}
+
+/// Makes a symbolic link at the request's path to its other, as it's written. On Windows, '/'
+/// becomes '\', and a link to a folder that's there is made as one, as Windows needs.
+std::int64_t create_link(const request_t& request) {
+    if (has_nul(request.path) || has_nul(request.other) || request.other.empty()) {
+        return UV_EINVAL;
+    }
+
+    std::string target = request.other;
+    int flags = 0;
+#ifdef _WIN32
+    std::ranges::replace(target, '/', '\\');
+    const std::string folder = split_path(request.path).first;
+    const std::string linked = is_rooted(target) || folder == "." ? target : folder + target;
+    if (uv_stat_t stat{}; stat_path(linked, true, stat) == 0 && is_directory(stat)) {
+        flags = UV_FS_SYMLINK_DIR;
+    }
+#endif
+
+    fs_t call;
+    const int result = uv_fs_symlink(nullptr, call.get(), fb::runtime::os_path(target).c_str(),
+                                     fb::runtime::os_path(request.path).c_str(), flags, nullptr);
+#ifdef _WIN32
+    // Without Developer Mode, only an administrator makes them.
+    if (result == UV_EPERM) {
+        return fb::runtime::no_symlinks;
+    }
+#endif
+    return result;
+}
+
 std::int64_t make_folder(const std::string& path) {
     fs_t call;
     return uv_fs_mkdir(nullptr, call.get(), fb::runtime::os_path(path).c_str(), 0777, nullptr);
@@ -902,6 +952,23 @@ std::string with_slashes(std::string path) {
     std::ranges::replace(path, '\\', '/');
 #endif
     return path;
+}
+
+/// What the link at the request's path points to, as its path, with '/' between folders.
+std::int64_t read_link(request_t& request) {
+    if (has_nul(request.path)) {
+        return UV_EINVAL;
+    }
+
+    fs_t call;
+    if (const int result = uv_fs_readlink(nullptr, call.get(),
+                                          fb::runtime::os_path(request.path).c_str(), nullptr);
+        result != 0) {
+        return result;
+    }
+
+    request.path = with_slashes(static_cast<const char*>(call.get()->ptr));
+    return 0;
 }
 
 /// Adds the entries of the folder at `folder`, by their paths from the folder first listed
@@ -1666,7 +1733,7 @@ std::int32_t fb_io_request_entry_kind(const void* request, const std::int64_t in
 void fb_io_request_stat(const void* request, fb_array_t* output) {
     const auto& self = *static_cast<const request_t*>(request);
     const uv_stat_t& stat = self.stat;
-    const std::array<std::int64_t, 9> values{
+    const std::array<std::int64_t, 10> values{
         kind_of(stat),
         static_cast<std::int64_t>(stat.st_size),
         self.times[0].seconds,
@@ -1676,6 +1743,7 @@ void fb_io_request_stat(const void* request, fb_array_t* output) {
         self.times[2].seconds,
         self.times[2].nanoseconds,
         (stat.st_mode & 0200U) == 0 ? 1 : 0,
+        static_cast<std::int64_t>(stat.st_mode & 07777U),
     };
     constexpr auto count = static_cast<std::int64_t>(values.size());
     fb_array_reserve(output, sizeof(std::int64_t), count, nullptr);
@@ -1702,6 +1770,7 @@ std::int32_t fb_io_error_kind(const std::int64_t error) {
     case UV_EACCES:
     case UV_EPERM:
     case UV_EROFS:
+    case fb::runtime::no_symlinks:
         return 2;
     case UV_EEXIST:
         return 3;
@@ -1732,6 +1801,11 @@ std::int32_t fb_io_error_kind(const std::int64_t error) {
 fb_string_t* fb_io_error_message(const std::int64_t error) {
     if (error == too_big) {
         return string_of("it holds more bytes than the read takes");
+    }
+
+    if (error == fb::runtime::no_symlinks) {
+        return string_of("Windows makes symbolic links only in Developer Mode or for an "
+                         "administrator");
     }
 
     if (error == fb::runtime::no_watches_left) {
@@ -1887,6 +1961,47 @@ void fb_io_file_set_read_only_async(fb_task_t* task, void* request, const fb_str
     self.path = view_of(path);
     self.flag = read_only;
     run_async(task, request, reading<set_read_only>);
+}
+
+std::int64_t fb_io_file_set_mode(void* request, const fb_string_t* path, const std::int64_t mode) {
+    request_t& self = request_of(request);
+    self.path = view_of(path);
+    self.number = mode;
+    return run(self, reading<set_mode>);
+}
+
+void fb_io_file_set_mode_async(fb_task_t* task, void* request, const fb_string_t* path,
+                               const std::int64_t mode) {
+    request_t& self = request_of(request);
+    self.path = view_of(path);
+    self.number = mode;
+    run_async(task, request, reading<set_mode>);
+}
+
+std::int64_t fb_io_file_create_link(void* request, const fb_string_t* path,
+                                    const fb_string_t* target) {
+    request_t& self = request_of(request);
+    self.path = view_of(path);
+    self.other = view_of(target);
+    return run(self, reading<create_link>);
+}
+
+void fb_io_file_create_link_async(fb_task_t* task, void* request, const fb_string_t* path,
+                                  const fb_string_t* target) {
+    request_t& self = request_of(request);
+    self.path = view_of(path);
+    self.other = view_of(target);
+    run_async(task, request, reading<create_link>);
+}
+
+std::int64_t fb_io_file_read_link(void* request, const fb_string_t* path) {
+    request_of(request).path = view_of(path);
+    return run(request_of(request), read_link);
+}
+
+void fb_io_file_read_link_async(fb_task_t* task, void* request, const fb_string_t* path) {
+    request_of(request).path = view_of(path);
+    run_async(task, request, read_link);
 }
 
 std::int64_t fb_io_dir_create(void* request, const fb_string_t* path, const std::int32_t all) {

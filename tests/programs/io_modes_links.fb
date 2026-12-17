@@ -1,0 +1,50 @@
+// File.SetMode sets a file's or folder's Unix permissions, which Metadata.Mode gives, and on
+// Windows, which has no modes, only checks it's there. File.CreateLink makes a symbolic link,
+// to a file or a folder, from the link's folder or from a root, which File.ReadLink gives back
+// with '/' between folders.
+Import std.core
+Import std.io
+Import std.os
+
+Local windows = System.Platform == Platform.WINDOWS
+Local temp = Try TempDir()
+Local tool = temp.Path / "tool"
+Try File.WriteText(tool, "run me")
+Try File.SetMode(tool, 0o750)
+Print((Try File.Metadata(tool)).Mode == (windows ? 0o666 : 0o750))
+Try File.SetMode(tool, 0o644)
+Print(windows || (Try File.Metadata(tool)).Mode == 0o644)
+Try Await File.SetModeAsync(tool, 0o700)
+Print(windows || (Try File.Metadata(tool)).Mode == 0o700)
+Try Dir.Create(temp.Path / "folder")
+Try File.SetMode(temp.Path / "folder", 0o711)
+Print(windows || (Try File.Metadata(temp.Path / "folder")).Mode == 0o711)
+Try File.SetMode(temp.Path / "folder", 0o755)
+Try
+    Try File.SetMode(temp.Path / "missing", 0o644)
+Catch e As IOError
+    Print(e.Kind)
+End Try
+
+Try File.WriteText(temp.Path / "folder/inside.txt", "inside")
+Try File.CreateLink(temp.Path / "to-file", "tool")
+Try File.CreateLink(temp.Path / "to-folder", "folder")
+Try File.CreateLink(temp.Path / "folder/up", "../tool")
+Try Await File.CreateLinkAsync(temp.Path / "nowhere", "missing/thing")
+Print(Try File.ReadLink(temp.Path / "to-file"), Try File.ReadText(temp.Path / "to-file"))
+Print(Try File.ReadLink(temp.Path / "to-folder"),
+      Try File.ReadText(temp.Path / "to-folder/inside.txt"))
+Print(Try File.ReadLink(temp.Path / "folder/up"), Try File.ReadText(temp.Path / "folder/up"))
+Print(Try Await File.ReadLinkAsync(temp.Path / "nowhere"),
+      (Try File.Metadata(temp.Path / "nowhere", followLinks: False)).IsLink())
+Try
+    Try File.CreateLink(temp.Path / "to-file", "tool")
+Catch e As IOError
+    Print(e.Kind)
+End Try
+Try
+    Try File.ReadLink(tool)
+Catch e As IOError
+    Print(e.Kind)
+End Try
+Try temp.Close()

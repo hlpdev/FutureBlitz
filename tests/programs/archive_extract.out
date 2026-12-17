@@ -1,0 +1,34 @@
+[tool, tool/bin, tool/bin/lib, tool/bin/setuid, tool/bin/slangc, tool/copy.so, tool/lib, tool/lib/libslang.so, tool/lib/libslang.so.1, tool/lib/read-only.txt, tool/notes.txt, tool/private]
+slangc
+ notes
+
+True True True True True True
+True libslang.so.1 library
+
+../lib library
+
+True library
+
+12 read only
+
+[tool, tool/bin, tool/bin/slangc, tool/data, tool/lib, tool/lib/libslang.so, tool/lib/libslang.so.1]
+True True libslang.so.1 library
+
+True inside
+lower upper
+parent: INVALID_PATH, can't extract '../evil.txt': its path leaves the folder, 0 written
+rooted: INVALID_PATH, can't extract '/evil.txt': its path is absolute, 0 written
+inner: INVALID_PATH, can't extract 'a/../../evil.txt': its path leaves the folder, 0 written
+drive: INVALID_PATH, can't extract 'C:/evil.txt': its path is absolute, 0 written
+backslash: INVALID_PATH, can't extract 'a\..\..\evil.txt': its path leaves the folder, 0 written
+link up: INVALID_PATH, can't extract the link 'up': its target '../outside' leaves the folder, 0 written
+link rooted: INVALID_PATH, can't extract the link 'etc': its target '/etc' is absolute, 0 written
+link through a link: INVALID_PATH, can't extract 'here/up': its path goes through the link 'here', 0 written
+file through a link: INVALID_PATH, can't extract 'l/x.txt': its path goes through the link 'l', 0 written
+target through a link: INVALID_PATH, can't extract the link 'c': its target 'b/..' goes through the link 'b', 0 written
+hard up: INVALID_PATH, can't extract the hard link 'h': its target '../outside.txt' leaves the folder, 0 written
+hard missing: INVALID_PATH, can't extract the hard link 'h': the archive has no file 'nothing.txt' before it, 0 written
+zip parent: INVALID_PATH, can't extract '../evil.txt': its path leaves the folder, 0 written
+zip link up: INVALID_PATH, can't extract the link 'up': its target '../../outside' leaves the folder, 0 written
+a link on disk: INVALID_PATH, can't extract 'tool': its path goes through the link 'tool', which is in the folder already, 1 written
+[]

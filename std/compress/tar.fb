@@ -40,6 +40,7 @@ Extern "runtime"
     Function fb_tar_reader_size(reader: Ptr<Void>, index: Int64): Int64
     Function fb_tar_reader_kind(reader: Ptr<Void>, index: Int64): Int32
     Function fb_tar_reader_target(reader: Ptr<Void>, index: Int64): String
+    Function fb_tar_reader_hard(reader: Ptr<Void>, index: Int64): Int32
     Function fb_tar_reader_seconds(reader: Ptr<Void>, index: Int64): Int64
     Function fb_tar_reader_nanos(reader: Ptr<Void>, index: Int64): Int32
     Function fb_tar_reader_mode(reader: Ptr<Void>, index: Int64): Int32
@@ -231,6 +232,9 @@ Public Class TarReader
 
         Return output
     End Method
+
+    /// Whether the entry at `index` is a hard link, whose Target is an earlier entry's name.
+    Package Method IsHardLink(index: Int): Bool => fb_tar_reader_hard(State, index) != 0
 
     Method Destroy()
         fb_tar_reader_free(State)

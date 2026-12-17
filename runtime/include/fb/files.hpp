@@ -43,10 +43,11 @@ fb_string_t* fb_io_request_entry_path(const void* request, std::int64_t index);
 std::int32_t fb_io_request_entry_kind(const void* request, std::int64_t index);
 /// What fb_io_file_stat found, into `output`, an Int64[]: its kind, its size in bytes, when it was
 /// changed, read, and made, in nanoseconds since 1970 began in UTC (0 for when it was made where
-/// the OS doesn't say), and 1 when it's read-only or 0.
+/// the OS doesn't say), 1 when it's read-only or 0, and its Unix permissions, which on Windows
+/// libuv makes up from whether it's read-only.
 void fb_io_request_stat(const void* request, fb_array_t* output);
 /// The path a temporary file or folder was made at, or a lock's, which fb_io_lock_release
-/// gives back.
+/// gives back, or what a link points to, which fb_io_file_read_link found.
 fb_string_t* fb_io_request_path(const void* request);
 /// The folder a listing couldn't list, with '/' between names, or "" when there's none.
 fb_string_t* fb_io_request_failed(const void* request);
@@ -100,6 +101,21 @@ std::int64_t fb_io_file_set_read_only(void* request, const fb_string_t* path,
                                       std::int32_t read_only);
 void fb_io_file_set_read_only_async(fb_task_t* task, void* request, const fb_string_t* path,
                                     std::int32_t read_only);
+/// Sets the Unix permissions of the file or folder at `path`, through a link, to `mode`, from 0
+/// to 0o7777; on Windows, which has no modes, it only finds it.
+std::int64_t fb_io_file_set_mode(void* request, const fb_string_t* path, std::int64_t mode);
+void fb_io_file_set_mode_async(fb_task_t* task, void* request, const fb_string_t* path,
+                               std::int64_t mode);
+/// Makes a symbolic link at `path` to `target`, from the link's folder unless it's from a root.
+/// Where Windows won't make one, it's -5001, which fb_io_error_message tells of.
+std::int64_t fb_io_file_create_link(void* request, const fb_string_t* path,
+                                    const fb_string_t* target);
+void fb_io_file_create_link_async(fb_task_t* task, void* request, const fb_string_t* path,
+                                  const fb_string_t* target);
+/// Finds what the link at `path` points to, which fb_io_request_path gives, with '/' between
+/// folders. What isn't a link is UV_EINVAL.
+std::int64_t fb_io_file_read_link(void* request, const fb_string_t* path);
+void fb_io_file_read_link_async(fb_task_t* task, void* request, const fb_string_t* path);
 
 /// Makes the folder at `path`, and when `all` isn't 0, the folders it's in that aren't there
 /// yet: 1, or 0 when `all` isn't 0 and it was there already.

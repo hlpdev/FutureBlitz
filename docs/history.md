@@ -3,6 +3,32 @@
 What each milestone and step added, by name, and each review's fixes, as CLAUDE.md kept
 them while each was built. Newest first.
 
+## After 1.5.3
+
+Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
+
+- **Extracting** (found-by-projects' "Extracting a tar, gzip'd or not, or a zip into a folder"): std
+  read tars and zips and wrote files, but couldn't set a mode or make a link, so a program couldn't
+  unpack a tool whose executable needs its x bit, or a library's links. A TarReader's and a
+  ZipReader's `ExtractTo(folder)` (std/compress/extract.fb) make its folders, write its files, each
+  with its mode but the setuid, setgid, and sticky bits, then make its symbolic links, and a tar's
+  hard link as a copy of its file (`IsHardLink`, the runtime's `fb_tar_reader_hard`). Every path is
+  checked first: one that starts at a root or a drive, has a "..", or goes through one of the
+  archive's links or one already in the folder, a link whose target starts at a root, leaves the
+  folder, or goes through another link, and a hard link to no earlier file are refused with an
+  IOError of INVALID_PATH, and nothing is written. Links are made last, and their paths checked
+  again on disk, so no file goes through one, and names are compared without case for them; folders'
+  modes are set last, deepest first, and a folder already there is its owner's to write until then,
+  so extracting over an earlier extract replaces what's in a folder no one may write. Under it,
+  std.io's `File.SetMode` (a mode on POSIX, a check that the path's there on Windows),
+  `Metadata.Mode`, `File.CreateLink`, which on Windows turns '/' into '\', makes a link to a folder
+  as one, and says a refusal for want of Developer Mode is that, and `File.ReadLink`, each with an
+  Async twin. Tests: programs `archive_extract`, of a gzip'd tar and a zip that make_archives.py
+  makes with Python's tarfile and zipfile, a tar of names that differ only in case, a tar of a
+  folder no one may write extracted twice, and fourteen archives and a link on disk that would leave
+  the folder, `io_modes_links`, and `panic_io_set_mode`, which didn't compile on 4a7e7dd1, as none
+  of it was there; run on Linux in WSL from this commit's sources too.
+
 ## After 1.5.2
 
 fb test's output, fb-lsp's memory, and arrays sized and copied at once, for scpcb-x (2026-12-17).

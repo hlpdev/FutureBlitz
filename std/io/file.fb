@@ -1,7 +1,8 @@
 //! Reading, writing, copying, moving, and deleting whole files at once.
 //!
 //! std.io's files, a call at a time: reading and writing a whole file's bytes, text, or lines,
-//! adding to one, writing one atomically, what's at a path, and copying, moving, and deleting.
+//! adding to one, writing one atomically, what's at a path, and copying, moving, and deleting,
+//! with modes and symbolic links.
 //! Each has an Async twin, which libuv's thread pool does while the main thread goes on, and
 //! whose Await resumes there. A file that can't be used throws an IOError whose Kind says why.
 //! Open and Create give a FileStream, for reading and writing a file a part at a time. On
@@ -42,6 +43,15 @@ Extern "runtime"
     Function fb_io_file_set_read_only(request: Ptr<Void>, path: String, readOnly: Int32): Int64
     Function fb_io_file_set_read_only_async(request: Ptr<Void>, path: String,
                                             readOnly: Int32): Task<Int64>
+    Function fb_io_file_set_mode(request: Ptr<Void>, path: String, mode: Int64): Int64
+    Function fb_io_file_set_mode_async(request: Ptr<Void>, path: String,
+                                       mode: Int64): Task<Int64>
+    Function fb_io_file_create_link(request: Ptr<Void>, path: String, target: String): Int64
+    Function fb_io_file_create_link_async(request: Ptr<Void>, path: String,
+                                          target: String): Task<Int64>
+    Function fb_io_file_read_link(request: Ptr<Void>, path: String): Int64
+    Function fb_io_file_read_link_async(request: Ptr<Void>, path: String): Task<Int64>
+    Function fb_io_request_path(request: Ptr<Void>): String
 End Extern
 
 /// How the runtime writes: replacing what the file held, adding to its end, or atomically.
@@ -99,15 +109,19 @@ Public Struct Metadata
     Public ReadOnly Field Created: Timestamp?
     /// Whether its owner may not write it.
     Public ReadOnly Field IsReadOnly: Bool
+    /// Its Unix permissions, like 0o644. Windows has none, so there it's 0o444 or 0o666, as it's
+    /// read-only or not.
+    Public ReadOnly Field Mode: Int
 
     Package New(kind: FileKind, size: Int64, modified: Timestamp, accessed: Timestamp,
-                created: Timestamp?, readOnly: Bool)
+                created: Timestamp?, readOnly: Bool, mode: Int)
         Kind = kind
         Size = size
         Modified = modified
         Accessed = accessed
         Created = created
         IsReadOnly = readOnly
+        Mode = mode
     End New
 
     /// Whether it's a file.
@@ -499,6 +513,77 @@ Public Class File
         Try Checked(Await fb_io_file_set_read_only_async(request.Native, path.Text, flag), "change",
                     path)
     End Method
+
+    /// Sets the Unix permissions of the file or folder at `path`, or what it links to, to `mode`,
+    /// like 0o755, which [Metadata]'s Mode gives. Windows has no modes, so there it only checks
+    /// there's one at `path`. Panics when the mode isn't from 0 to 0o7777.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// Local file = Try TempFile()
+    /// Try File.SetMode(file.Path, 0o755)
+    /// Try file.Close()
+    /// ```
+    @PanicsAtCaller
+    Public Static Method SetMode(path: Path, mode: Int) Throws IOError
+        CheckMode(mode)
+        Local request = Request()
+        Try Checked(fb_io_file_set_mode(request.Native, path.Text, mode), "change the mode of",
+                    path)
+    End Method
+
+    /// What [SetMode] does, without blocking its thread: a call gives its Task.
+    @PanicsAtCaller
+    Public Static Async Method SetModeAsync(path: Path, mode: Int) Throws IOError
+        CheckMode(mode)
+        Local request = Request()
+        Try Checked(Await fb_io_file_set_mode_async(request.Native, path.Text, mode),
+                    "change the mode of", path)
+    End Method
+
+    /// Makes a symbolic link at `path` to `target`, which is from the link's folder unless it
+    /// starts at a root, and needn't be there. A file or link at `path` throws an IOError of
+    /// ALREADY_EXISTS. Windows makes one only in Developer Mode or for an administrator, and
+    /// otherwise it's an IOError of PERMISSION_DENIED that says so.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// Local folder = Try TempDir()
+    /// Try File.WriteText(folder.Path / "libtool.so.1", "library")
+    /// Try File.CreateLink(folder.Path / "libtool.so", "libtool.so.1")
+    /// Expect((Try File.ReadText(folder.Path / "libtool.so")) == "library")
+    /// Try folder.Close()
+    /// ```
+    Public Static Method CreateLink(path: Path, target: String) Throws IOError
+        Local request = Request()
+        Try Checked(fb_io_file_create_link(request.Native, path.Text, target), "make the link",
+                    path)
+    End Method
+
+    /// What [CreateLink] does, without blocking its thread: a call gives its Task.
+    Public Static Async Method CreateLinkAsync(path: Path, target: String) Throws IOError
+        Local request = Request()
+        Try Checked(Await fb_io_file_create_link_async(request.Native, path.Text, target),
+                    "make the link", path)
+    End Method
+
+    /// What the symbolic link at `path` points to, as it was made, with '/' between folders.
+    /// What isn't a link throws an IOError of INVALID_PATH.
+    Public Static Method ReadLink(path: Path): String Throws IOError
+        Local request = Request()
+        Try Checked(fb_io_file_read_link(request.Native, path.Text), "read the link", path)
+        Return fb_io_request_path(request.Native)
+    End Method
+
+    /// What [ReadLink] does, without blocking its thread: a call gives its Task.
+    Public Static Async Method ReadLinkAsync(path: Path): String Throws IOError
+        Local request = Request()
+        Try Checked(Await fb_io_file_read_link_async(request.Native, path.Text), "read the link",
+                    path)
+        Return fb_io_request_path(request.Native)
+    End Method
 End Class
 
 Function CrlfOf(ending: LineEnding): Int32 => ending == LineEnding.CRLF ? 1 : 0
@@ -508,6 +593,14 @@ Function BytesOf(request: Request): UInt8[]
     Local bytes: UInt8[] = []
     fb_io_request_bytes(request.Native, bytes)
     Return bytes
+End Function
+
+/// Panics unless `mode` is Unix permissions, from 0 to 0o7777.
+@PanicsAtCaller
+Function CheckMode(mode: Int)
+    If mode < 0 || mode > 0o7777
+        Panic("a mode is from 0o0 to 0o7777, not " + (mode < 0 ? "{mode}" : "0o{mode:o}"))
+    End If
 End Function
 
 /// Panics unless a read's most is from 0 to `limit`.
@@ -526,7 +619,7 @@ Package Function StatOf(request: Request): Metadata
     // a time made of 0 is none.
     Local created = values[6] == 0 && values[7] == 0 ? Null : TimeOf(values[6], values[7])
     Return Metadata(FileKindOf(values[0]), values[1], TimeOf(values[2], values[3]),
-                    TimeOf(values[4], values[5]), created, values[8] != 0)
+                    TimeOf(values[4], values[5]), created, values[8] != 0, values[9] As Int)
 End Function
 
 /// A time a file keeps, past the years a Timestamp holds only by a disk's mistake, so it's the

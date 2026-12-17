@@ -1,0 +1,126 @@
+// A tar, gzip'd or not, and a zip extract into a folder with each file's mode, without the setuid,
+// setgid, and sticky bits, and their symbolic links, hard links as copies; Windows has no modes,
+// so it leaves them. Names and links that would leave the folder, or go through a link, are
+// refused before anything is written.
+Import std.core
+Import std.collections
+Import std.compress
+Import std.io
+Import std.os
+Import std.text
+Import "./archive_extract/data"
+
+// Whether the file has `mode`, which on Windows, with no modes, it always has.
+Function HasMode(path: Path, mode: Int): Bool Throws IOError
+    If System.Platform == Platform.WINDOWS Then Return True
+    Local found = (Try File.Metadata(path)).Mode
+    If found != mode Then Print("{path.FileName()}: 0o{found:o}, not 0o{mode:o}")
+    Return found == mode
+End Function
+
+// What's in the folder, from it, or none when it isn't there.
+Function Names(folder: Path): String[] Throws IOError
+    Local names: String[] = []
+    If !Dir.Exists(folder) Then Return names
+    For entry In Try Dir.Walk(folder)
+        names.Add(entry.Relative.Text.Replace("\\", "/"))
+    End For
+    names.Sort()
+    Return names
+End Function
+
+Local temp = Try TempDir()
+Local out = temp.Path / "tar"
+Try (Try Tar.Read(ToolTarGz())).ExtractTo(out)
+Print(Try Names(out))
+Print(Try File.ReadText(out / "tool/bin/slangc"), Try File.ReadText(out / "tool/notes.txt"))
+Print(Try HasMode(out / "tool/bin/slangc", 0o755), Try HasMode(out / "tool/bin/setuid", 0o755),
+      Try HasMode(out / "tool/lib/read-only.txt", 0o444),
+      Try HasMode(out / "tool/notes.txt", 0o600), Try HasMode(out / "tool/private", 0o700),
+      Try HasMode(out / "tool", 0o755))
+Local library = out / "tool/lib/libslang.so"
+Print((Try File.Metadata(library, followLinks: False)).IsLink(), Try File.ReadLink(library),
+      Try File.ReadText(library))
+Print(Try File.ReadLink(out / "tool/bin/lib"),
+      Try File.ReadText(out / "tool/bin/lib/libslang.so.1"))
+Print((Try File.Metadata(out / "tool/copy.so", followLinks: False)).IsFile(),
+      Try File.ReadText(out / "tool/copy.so"))
+
+// Again over itself: a read-only file is replaced, and so are the links.
+Try (Try Tar.Read(ToolTarGz())).ExtractTo(out)
+Print((Try Names(out)).Count, Try File.ReadText(out / "tool/lib/read-only.txt"))
+
+Local zipped = temp.Path / "zip"
+Try (Try Zip.Read(ToolZip())).ExtractTo(zipped)
+Print(Try Names(zipped))
+Print(Try HasMode(zipped / "tool/bin/slangc", 0o755), Try HasMode(zipped / "tool/data", 0o755),
+      Try File.ReadLink(zipped / "tool/lib/libslang.so"),
+      Try File.ReadText(zipped / "tool/lib/libslang.so"))
+
+// A folder no one may write, extracted again over itself, has what's in it replaced, and then
+// its mode again.
+Local sealed = temp.Path / "sealed"
+Try (Try Tar.Read(SealedTar())).ExtractTo(sealed)
+Try (Try Tar.Read(SealedTar())).ExtractTo(sealed)
+Local inside = (Try File.ReadText(sealed / "sealed/inside.txt")).Trim()
+Print(Try HasMode(sealed / "sealed", 0o555), inside)
+Try File.SetMode(sealed / "sealed", 0o755)
+
+// Names that differ only in case are two files where the folder tells them apart.
+Local cases = temp.Path / "cases"
+Try (Try Tar.Read(CasesTar())).ExtractTo(cases)
+// Windows and macOS don't, so there the second replaces the first.
+Local lower = (Try File.ReadText(cases / "make.txt")).Trim()
+If System.Platform == Platform.LINUX
+    Print(lower, (Try File.ReadText(cases / "Make.txt")).Trim())
+Else
+    Print(lower, "upper")
+End If
+
+// What would leave the folder is refused, and nothing is written.
+Function Said(name: String, e: IOError, folder: Path)
+    Local count = (Try? Names(folder))?.Count ?? -1
+    Print("{name}: {e.Kind}, {e.Message}, {count} written")
+End Function
+
+Function RefusedTar(name: String, data: UInt8[], folder: Path)
+    Try
+        Try (Try Tar.Read(data)).ExtractTo(folder)
+        Print("{name}: extracted")
+    Catch e As IOError
+        Said(name, e, folder)
+    End Try
+End Function
+
+Function RefusedZip(name: String, data: UInt8[], folder: Path)
+    Try
+        Try (Try Zip.Read(data)).ExtractTo(folder)
+        Print("{name}: extracted")
+    Catch e As IOError
+        Said(name, e, folder)
+    End Try
+End Function
+
+RefusedTar("parent", BadParentTar(), temp.Path / "parent")
+RefusedTar("rooted", BadRootedTar(), temp.Path / "rooted")
+RefusedTar("inner", BadInnerTar(), temp.Path / "inner")
+RefusedTar("drive", BadDriveTar(), temp.Path / "drive")
+RefusedTar("backslash", BadBackslashTar(), temp.Path / "backslash")
+RefusedTar("link up", BadLinkUpTar(), temp.Path / "link up")
+RefusedTar("link rooted", BadLinkRootedTar(), temp.Path / "link rooted")
+RefusedTar("link through a link", BadLinkThroughLinkTar(), temp.Path / "link through")
+RefusedTar("file through a link", BadFileThroughLinkTar(), temp.Path / "file through")
+RefusedTar("target through a link", BadTargetThroughLinkTar(), temp.Path / "target through")
+RefusedTar("hard up", BadHardUpTar(), temp.Path / "hard up")
+RefusedTar("hard missing", BadHardMissingTar(), temp.Path / "hard missing")
+RefusedZip("zip parent", BadParentZip(), temp.Path / "zip parent")
+RefusedZip("zip link up", BadLinkUpZip(), temp.Path / "zip link up")
+
+// A link already in the folder isn't gone through either.
+Local linked = temp.Path / "linked"
+Try Dir.CreateAll(linked)
+Try Dir.CreateAll(temp.Path / "elsewhere")
+Try File.CreateLink(linked / "tool", "../elsewhere")
+RefusedTar("a link on disk", ToolTarGz(), linked)
+Print(Try Names(temp.Path / "elsewhere"))
+Try temp.Close()
