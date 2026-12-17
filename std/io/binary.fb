@@ -94,9 +94,7 @@ Public Class BinaryReader
         While bytes.Count < count
             Local read = Try Inner.Read(chunk.Slice(0, Min(count - bytes.Count, chunk.Count)))
             If read == 0 Then Throw EndedAt(bytes.Count, count)
-            For i = 0 Until read
-                bytes.Add(chunk[i])
-            End For
+            chunk.AddTo(bytes, read)
         End While
 
         Return bytes

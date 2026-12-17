@@ -1,0 +1,45 @@
+// What comes from a Buffer into an array is copied at once, into an array grown once to just the
+// room it needs: a Buffer's ToArray, what ReadAll and a BinaryReader's ReadBytes read, which grew a
+// byte at a time to 16384 for 10000 bytes, and what a StringBuilder is written.
+Import std.core
+Import std.collections
+Import std.ffi
+Import std.io
+Import std.text
+
+Local ints = Buffer<Int32>(1000)
+ints[0] = 5
+ints[999] = -7
+Local copied = ints.ToArray()
+Print(copied.Count, copied.Capacity, copied[0], copied[999])
+Print(Buffer<UInt8>(0).ToArray().Count)
+
+Local bytes: UInt8[] = []
+For i = 0 Until 10000
+    bytes.Add((i % 251) As UInt8)
+End For
+
+Try
+    Local all = ReadAll(MemoryStream(bytes))
+    Print(all.Count, all.Capacity, all == bytes)
+    // Past one chunk, the array doubles as it fills, as adding a byte at a time does.
+    Local large: UInt8[] = []
+    large.Resize(150000, 3)
+    Local read = ReadAll(MemoryStream(large))
+    Print(read.Count, read.Capacity, read == large)
+    Local reader = BinaryReader(MemoryStream(bytes))
+    Local first = reader.ReadBytes(10000)
+    Print(first.Count, first.Capacity, first == bytes)
+Catch e As IOError
+    Print("failed: {e.Message}")
+End Try
+
+Local text = StringBuilder("a")
+Try
+    text.WriteText("héllo")
+    text.WriteBytes([0xC3] As UInt8[])
+    text.WriteBytes([0xA9, 0x21] As UInt8[])
+Catch e As IOError
+    Print("failed: {e.Message}")
+End Try
+Print(text.ToString())
