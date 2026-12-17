@@ -1,0 +1,95 @@
+// Sort and SortUnstable, with an element type's own order and with a Func's, for arrays short and
+// long, sorted, reversed, all equal, and in no order: each comes out in order, Sort keeps equal
+// elements' order, and an order that contradicts itself, as a Func's can, leaves the elements
+// all there. One that says each comes before every other splits each range at its end, so the
+// sort turns to its heap sort.
+Import std.core
+Import std.collections
+
+Global seed: Int64 = 7
+
+Function Next(below: Int): Int
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    Return ((seed >> 8) % below) As Int
+End Function
+
+Function InOrder(values: Int[]): Bool
+    For i = 1 Until values.Count
+        If values[i] < values[i - 1] Then Return False
+    End For
+    Return True
+End Function
+
+Function Counted(values: Int[]): Int[]
+    Local counts: Int[] = []
+    counts.Resize(1000, 0)
+    For value In values
+        counts[value % 1000] += 1
+    End For
+    Return counts
+End Function
+
+For count In [0, 1, 2, 3, 16, 17, 100, 1000, 100000]
+    Local shapes: Int[][] = []
+    Local random: Int[] = []
+    Local sorted: Int[] = []
+    Local reversed: Int[] = []
+    Local equal: Int[] = []
+    For i = 0 Until count
+        random.Add(Next(count / 3 + 1))
+        sorted.Add(i)
+        reversed.Add(count - i)
+        equal.Add(4)
+    End For
+    shapes.Add(random)
+    shapes.Add(sorted)
+    shapes.Add(reversed)
+    shapes.Add(equal)
+    Local results: Bool[] = []
+    For shape In shapes
+        Local a = shape.Clone()
+        a.Sort()
+        Local b = shape.Clone()
+        b.SortUnstable()
+        Local c = shape.Clone()
+        c.Sort(Function(x: Int, y: Int) => x > y)
+        c.Reverse()
+        Local d = shape.Clone()
+        d.SortUnstable(Function(x: Int, y: Int) => x > y)
+        d.Reverse()
+        results.Add(InOrder(a) && a == b && InOrder(c) && InOrder(d) &&
+                    Counted(a) == Counted(shape) && Counted(d) == Counted(shape))
+    End For
+    Print(count, results)
+End For
+
+// Equal keys keep their order in Sort.
+Local pairs: (Int, Int)[] = []
+For i = 0 Until 1000
+    pairs.Add((Next(10), i))
+End For
+pairs.Sort(Function(x: (Int, Int), y: (Int, Int)) => x.0 < y.0)
+Local stable = True
+For i = 1 Until pairs.Count
+    If pairs[i].0 == pairs[i - 1].0 && pairs[i].1 < pairs[i - 1].1 Then stable = False
+End For
+Print("stable", stable)
+
+Local words = ["pear", "apple", "fig", "banana", "cherry"]
+words.SortUnstable()
+Print(words)
+
+For count In [5, 1000, 100000]
+    Local values: Int[] = []
+    For i = 0 Until count
+        values.Add(i)
+    End For
+    Local always = values.Clone()
+    always.SortUnstable(Function(x: Int, y: Int) => True)
+    Local never = values.Clone()
+    never.SortUnstable(Function(x: Int, y: Int) => False)
+    Local sometimes = values.Clone()
+    sometimes.Sort(Function(x: Int, y: Int) => Next(2) == 0)
+    Print(count, Counted(always) == Counted(values), Counted(never) == Counted(values),
+          Counted(sometimes) == Counted(values))
+End For

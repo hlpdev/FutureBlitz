@@ -63,6 +63,33 @@ std::size_t calls_in(const std::string_view ir, const std::string_view function,
     return count;
 }
 
+/// How many calls through a pointer, a Func's or an Interface's, the bodies of the functions whose
+/// names start with `prefix` make: those whose callee is a register, `call i1 %7(`, not a name.
+std::size_t indirect_calls_in(const std::string_view ir, const std::string_view prefix) {
+    const std::string defined = std::format("@\"{}", prefix);
+    std::size_t count = 0;
+    for (std::size_t at = ir.find("\ndefine "); at != std::string_view::npos;
+         at = ir.find("\ndefine ", at + 1)) {
+        const std::size_t body = ir.find('\n', at + 1);
+        const std::size_t end = ir.find("\n}\n", at);
+        if (body == std::string_view::npos || end == std::string_view::npos ||
+            !ir.substr(at, body - at).contains(defined)) {
+            continue;
+        }
+
+        const std::string_view code = ir.substr(body, end - body);
+        for (std::size_t found = code.find("call "); found != std::string_view::npos;
+             found = code.find("call ", found + 1)) {
+            const std::string_view callee = code.substr(found, code.find('(', found) - found);
+            if (callee.contains('%') && !callee.contains('@')) {
+                ++count;
+            }
+        }
+    }
+
+    return count;
+}
+
 /// A little-endian number at `at` in `bytes`, or 0 past their end.
 std::uint64_t number_at(const std::string& bytes, const std::uint64_t at, const std::size_t size) {
     if (at > bytes.size() || bytes.size() - at < size) {
@@ -501,4 +528,28 @@ TEST_CASE("MessagePack adds a number's bytes with one resize, and a str's and bi
     CHECK(calls_in(ir, "fb.std.data.msgpack.Text(", "fb_text_append") == 1);
     // A bin's bytes are a slice of the data.
     CHECK(calls_in(ir, "fb.std.data.msgpack.Unpacking.Next(", "fb_array_push") == 0);
+}
+
+TEST_CASE("an array's Sort and SortUnstable compare by the type's own order, not through a Func",
+          "[codegen]") {
+    const std::string ir = ir_of("Import std.core\n"
+                                 "Import std.collections\n"
+                                 "Local numbers = [3, 1, 2]\n"
+                                 "numbers.Sort()\n"
+                                 "numbers.SortUnstable()\n"
+                                 "Print(numbers)\n",
+                                 fb::build_mode_t::DEBUG, "x86_64-w64-windows-gnu");
+    REQUIRE_FALSE(ir.empty());
+    CHECK(indirect_calls_in(ir, "fb.std.core.iterator.") == 0);
+    CHECK(indirect_calls_in(ir, "fb.std.collections.array.") == 0);
+
+    // A Func's order still calls it, for each two values.
+    const std::string by_func = ir_of("Import std.core\n"
+                                      "Import std.collections\n"
+                                      "Local numbers = [3, 1, 2]\n"
+                                      "numbers.SortUnstable(Function(a: Int, b: Int) => a > b)\n"
+                                      "Print(numbers)\n",
+                                      fb::build_mode_t::DEBUG, "x86_64-w64-windows-gnu");
+    REQUIRE_FALSE(by_func.empty());
+    CHECK(indirect_calls_in(by_func, "fb.std.core.iterator.FuncOrder<Int32>.Before(") == 1);
 }

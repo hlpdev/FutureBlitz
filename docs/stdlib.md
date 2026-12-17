@@ -32,8 +32,8 @@ Interfaces, Iterator, each collection with its Methods and Properties, the itera
 their `Iterate()`s give, with their `Next`, `Handle<T>`'s ReadOnly Index, and std.ffi's `Mem`
 and CString Methods. Their Fields and helpers, like a Map's `Grow` or a Handle's Generation, are
 private to their files, and what std's files share, like map.fb's `JoinedText` and `IterateAs`,
-which set.fb uses, or iterator.fb's `MergeSort`, which array.fb's Sort uses, is Package, std's
-own.
+which set.fb uses, or iterator.fb's `MergeSort` and its `Order`s, which array.fb's sorts use, is
+Package, std's own.
 
 Adding or removing a value while a `For ... In` goes over a collection panics at its next value,
 but for a Pool, whose slots stay put. What gives a `T?` for "none", like `Get`, `Find`, and
@@ -407,11 +407,14 @@ file or URL in the default app.
   They're `==` by contents, and Hashable when their parts are.
 - `T[]`: `IndexOf`, `LastIndexOf`, `FindIndex`, `FindLast`, `Any`, `All`, `BinarySearch`; `First`,
   `Last`, `RemoveLast`, `TryRemoveLast`; `AddAll`, `InsertAll`, `RemoveRange`, `RemoveAll(test)`,
-  `Fill`; `Reverse`, `Swap`, `SortUnstable` (in place, making no array); `Distinct`,
+  `Fill`; `Reverse`, `Swap`, `SortUnstable` (in place, making no array: an introsort, a
+  quicksort that turns to a heap sort where it would go too deep); `Distinct`,
   `Join(separator)`, `Fold`, `Reduce`; and built in, `Capacity`, `Reserve`, `TrimExcess`, and
   `Resize(count, fill)`, in one allocation and one fill. std.math adds `Shuffle` and `Sample`.
 - Sorting: `Sort()`, `Sort(before)`, `SortBy(key)`, `SortByDescending(key)`, and `ThenBy` and
-  `ThenByDescending` for ties, stable and in place.
+  `ThenByDescending` for ties, stable and in place: a merge sort, with an insertion sort for
+  short ranges. `Sort()` and `SortUnstable()` compare with the type's own `<`, made for each
+  type, not through a Func for each two values.
 - Views that don't copy: `items.View(a, b)` is an `ArrayView<T>` that keeps its array alive, and
   `x.AsReadOnly()` gives a `ReadOnlyArray`, `ReadOnlyMap`, or `ReadOnlySet` to hand out
   (`ReadOnly` is the modifier's keyword). Slices (`items[a..b]`) stay copies.

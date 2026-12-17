@@ -42,7 +42,8 @@ Extend T[]
     @PanicsAtCaller
     Public Method Sort()
         Where T: Comparable
-        Sort(Function(a: T, b: T) => a < b)
+        If Count < 2 Then Return
+        MergeSort(Clone(), Self, 0, Count, NaturalOrder<T>())
     End Method
 
     /// Sorts the elements in place, by what `before` says comes first. It's a merge sort, so equal
@@ -58,8 +59,7 @@ Extend T[]
     @PanicsAtCaller
     Public Method Sort(before: Func(T, T): Bool)
         If Count < 2 Then Return
-        Local from = Clone()
-        MergeSort(from, Self, 0, Count, before)
+        MergeSort(Clone(), Self, 0, Count, FuncOrder<T>(before))
     End Method
 
     /// Each element that `keep` says to keep, in a new array.
@@ -367,43 +367,21 @@ Extend T[]
         Return Sorting<T>(Self, before)
     End Method
 
-    /// Sorts the elements in place, smallest first, without making another array: a heap sort,
-    /// so equal elements may change places.
+    /// Sorts the elements in place, smallest first, without making another array: an introsort,
+    /// a quicksort that turns to a heap sort where it would go too deep, so equal elements may
+    /// change places.
     @PanicsAtCaller
     Public Method SortUnstable()
         Where T: Comparable
-        SortUnstable(Function(a: T, b: T) => a < b)
+        Introsort(Self, 0, Count, SortDepth(Count), NaturalOrder<T>())
     End Method
 
     /// Sorts the elements in place, by what `before` says comes first, without making another
-    /// array: a heap sort, so equal elements may change places.
+    /// array: an introsort, a quicksort that turns to a heap sort where it would go too deep, so
+    /// equal elements may change places.
     @PanicsAtCaller
     Public Method SortUnstable(before: Func(T, T): Bool)
-        For start = Count / 2 - 1 To 0 Step -1
-            SiftDown(start, Count, before)
-        End For
-        For last = Count - 1 To 1 Step -1
-            Swap(0, last)
-            SiftDown(0, last, before)
-        End For
-    End Method
-
-    /// Moves the element at index down the heap in the first count elements, where each comes
-    /// after its two children, by before.
-    @PanicsAtCaller
-    Method SiftDown(index: Int, count: Int, before: Func(T, T): Bool)
-        Local at = index
-        Loop
-            Local left = HeapChild(at, count)
-            If left == Null Then Return
-            Local largest = at
-            Local right = left + 1
-            If before(Self[largest], Self[left]) Then largest = left
-            If right < count && before(Self[largest], Self[right]) Then largest = right
-            If largest == at Then Return
-            Swap(at, largest)
-            at = largest
-        End Loop
+        Introsort(Self, 0, Count, SortDepth(Count), FuncOrder<T>(before))
     End Method
 
     /// The elements, each only the first time it comes, in a new array.
@@ -537,6 +515,114 @@ Public Struct Sorting<T>
         Return Sorting<T>(Items, before)
     End Method
 End Struct
+
+/// How deep an introsort of count values goes before it turns to a heap sort: twice the bits of
+/// count, as a quicksort that splits well goes about half that.
+Package Function SortDepth(count: Int): Int
+    Local depth = 0
+    Local left = count
+    While left > 1
+        depth += 2
+        left = left / 2
+    End While
+    Return depth
+End Function
+
+/// Sorts items between start and finish by order: a quicksort around the median of each range's
+/// first, middle, and last, with an insertion sort for a short range, and a heap sort for one
+/// past depth splits, so a range that splits badly again and again still takes n log n.
+@PanicsAtCaller
+Package Function Introsort<T, O: Order<T>>(items: T[], start: Int, finish: Int, depth: Int,
+                                           order: O)
+    Local low = start
+    Local high = finish
+    Local left = depth
+    While high - low > 16
+        If left == 0
+            HeapSort(items, low, high, order)
+            Return
+        End If
+
+        left -= 1
+        Local middle = low + (high - low) / 2
+        If order.Before(items[middle], items[low]) Then SwapAt(items, middle, low)
+        If order.Before(items[high - 1], items[middle]) Then SwapAt(items, high - 1, middle)
+        If order.Before(items[middle], items[low]) Then SwapAt(items, middle, low)
+        SwapAt(items, low, middle)
+        Local pivot = items[low]
+        // Each side stops at the range's ends too, so an order that contradicts itself, as a
+        // Func's can, never takes it past them.
+        Local i = low + 1
+        Local j = high - 1
+        Loop
+            While i < high - 1 && order.Before(items[i], pivot)
+                i += 1
+            End While
+            While j > low && order.Before(pivot, items[j])
+                j -= 1
+            End While
+            If i >= j Then Break
+            SwapAt(items, i, j)
+            i += 1
+            j -= 1
+        End Loop
+
+        SwapAt(items, low, j)
+        // The shorter side in a call of its own, and the longer in this loop, so the calls go
+        // no deeper than log n.
+        If j - low < high - j - 1
+            Introsort(items, low, j, left, order)
+            low = j + 1
+        Else
+            Introsort(items, j + 1, high, left, order)
+            high = j
+        End If
+    End While
+
+    InsertionSort(items, low, high, order)
+End Function
+
+/// Sorts items between start and finish by order: a heap of them, each after its two children,
+/// whose first, the last by order, goes to the end, again and again.
+@PanicsAtCaller
+Package Function HeapSort<T, O: Order<T>>(items: T[], start: Int, finish: Int, order: O)
+    Local count = finish - start
+    For at = count / 2 - 1 To 0 Step -1
+        SiftDown(items, start, at, count, order)
+    End For
+    For last = count - 1 To 1 Step -1
+        SwapAt(items, start, start + last)
+        SiftDown(items, start, 0, last, order)
+    End For
+End Function
+
+/// Moves the value at index at, of the heap of count values from start, down past its children
+/// while one comes after it by order.
+@PanicsAtCaller
+Package Function SiftDown<T, O: Order<T>>(items: T[], start: Int, at: Int, count: Int, order: O)
+    Local here = at
+    Loop
+        Local left = HeapChild(here, count)
+        If left == Null Then Return
+        Local last = here
+        Local right = left + 1
+        If order.Before(items[start + last], items[start + left]) Then last = left
+        If right < count && order.Before(items[start + last], items[start + right])
+            last = right
+        End If
+
+        If last == here Then Return
+        SwapAt(items, start + here, start + last)
+        here = last
+    End Loop
+End Function
+
+/// Swaps items' values at a and b.
+Package Function SwapAt<T>(items: T[], a: Int, b: Int)
+    Local held = items[a]
+    items[a] = items[b]
+    items[b] = held
+End Function
 
 /// The first of the two children of the value at index at in a binary heap of count values, at
 /// 2 * at + 1, or Null when it has none. Only a value before count / 2 has one, so working it out

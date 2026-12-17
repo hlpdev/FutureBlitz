@@ -442,25 +442,81 @@ Package Final Class Boxed<S, T> Implements Iterator<T>
     Method Next(): T? => Source.Next()
 End Class
 
-/// Sorts to from from, which starts as a copy of it, between start and finish, by what before
-/// says comes first. Equal values keep their order.
+/// Which of two values comes first, for a sort. Generic code over an Order is made for each
+/// one, so a NaturalOrder's `<` is compared where it's used, not through a call for each.
+Package Interface Order<T>
+    Method Before(a: T, b: T): Bool
+End Interface
+
+/// Comparable values' own order, smallest first.
+Package Struct NaturalOrder<T> Implements Order<T>
+    Where T: Comparable
+
+    Method Before(a: T, b: T): Bool => a < b
+End Struct
+
+/// The order a Func says, which it's called for each two values.
+Package Struct FuncOrder<T> Implements Order<T>
+    Field Says: Func(T, T): Bool
+
+    Package New(says: Func(T, T): Bool)
+        Says = says
+    End New
+
+    @PanicsAtCaller
+    Method Before(a: T, b: T): Bool => Says(a, b)
+End Struct
+
+/// Pairs of a key and a value by their keys, the largest first when Descending says.
+Package Struct KeyOrder<K, T> Implements Order<(K, T)>
+    Where K: Comparable
+    Field Descending: Bool
+
+    New(descending: Bool)
+        Descending = descending
+    End New
+
+    Method Before(a: (K, T), b: (K, T)): Bool => Descending ? b.0 < a.0 : a.0 < b.0
+End Struct
+
+/// Sorts to from from, which starts as a copy of it, between start and finish, by order. Equal
+/// values keep their order. A short range is sorted in place by inserting each value, which
+/// keeps them too.
 @PanicsAtCaller
-Package Function MergeSort<T>(from: T[], to: T[], start: Int, finish: Int,
-                              before: Func(T, T): Bool)
-    If finish - start < 2 Then Return
+Package Function MergeSort<T, O: Order<T>>(from: T[], to: T[], start: Int, finish: Int, order: O)
+    If finish - start <= 16
+        InsertionSort(to, start, finish, order)
+        Return
+    End If
+
     Local middle = start + (finish - start) / 2
-    MergeSort(to, from, start, middle, before)
-    MergeSort(to, from, middle, finish, before)
+    MergeSort(to, from, start, middle, order)
+    MergeSort(to, from, middle, finish, order)
     Local left = start
     Local right = middle
     For i = start Until finish
-        If left < middle && (right >= finish || !before(from[right], from[left]))
+        If left < middle && (right >= finish || !order.Before(from[right], from[left]))
             to[i] = from[left]
             left += 1
         Else
             to[i] = from[right]
             right += 1
         End If
+    End For
+End Function
+
+/// Sorts items between start and finish by order, moving each value back past those it comes
+/// before. Equal values keep their order.
+@PanicsAtCaller
+Package Function InsertionSort<T, O: Order<T>>(items: T[], start: Int, finish: Int, order: O)
+    For i = start + 1 Until finish
+        Local value = items[i]
+        Local at = i
+        While at > start && order.Before(value, items[at - 1])
+            items[at] = items[at - 1]
+            at -= 1
+        End While
+        items[at] = value
     End For
 End Function
 
@@ -783,10 +839,7 @@ Final Class Ordered<S, T, K> Implements Iterator<T>
             End While
 
             If Sorted.Count > 1
-                Local from = Sorted.Clone()
-                Local before = Function(a: (K, T), b: (K, T)) => a.0 < b.0
-                If Descending Then before = Function(a: (K, T), b: (K, T)) => b.0 < a.0
-                MergeSort(from, Sorted, 0, Sorted.Count, before)
+                MergeSort(Sorted.Clone(), Sorted, 0, Sorted.Count, KeyOrder<K, T>(Descending))
             End If
         End If
 

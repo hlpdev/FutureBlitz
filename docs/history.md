@@ -87,6 +87,19 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   Test: a codegen test that BigEndian calls `fb_array_push` none of the times it did once, and
   `fb_array_resize` once, Text calls `fb_text_append`, and Unpacking.Next pushes no byte;
   program `data_msgpack` covers each width and form.
+- **Sorting**: an array's `Sort()` and `SortUnstable()` called a Func for each two values, made
+  from `<`, and the merge sort went down to ranges of one. The sorts are generic over an Order
+  now, iterator.fb's Package Interface, made for each one: NaturalOrder's `<` for `Sort()`,
+  FuncOrder's Func for `Sort(before)`, and KeyOrder's keys for OrderBy. The merge sort sorts
+  ranges of 16 or fewer by inserting, and SortUnstable is an introsort, a quicksort around a
+  median of three with a heap sort past 2 log n splits, in place of a heap sort, which went
+  through memory out of order. Sorting 2M Ints went from 190 ms to 146 ms, against 114 ms for
+  C++'s `std::stable_sort`, and SortUnstable from 253 ms to 121 ms, against 97 ms for
+  `std::sort`. Tests: a codegen test that the sorts of an Int[] make no call through a pointer,
+  where they made 3, and FuncOrder's Before one; program `array_sort_kinds`, of each sort on
+  random, sorted, reversed, and equal arrays of 0 to 100000, stability, and orders that
+  contradict themselves, one of which takes the heap sort; and `panic_sort_unstable_big`'s
+  first comparisons are the median's now.
 
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 
