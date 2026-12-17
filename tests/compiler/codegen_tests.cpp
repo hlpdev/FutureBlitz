@@ -442,3 +442,23 @@ TEST_CASE("what a Buffer gives an array is copied at once, not added a value at 
     // Only the bytes of a character it waits for the rest of are added one at a time.
     CHECK(calls_in(ir, "fb.std.text.builder.StringBuilder.Write(", "fb_array_push") == 1);
 }
+
+TEST_CASE("Base64 and hex are written and read by one call to the runtime each", "[codegen]") {
+    const std::string ir = ir_of("Import std.core\n"
+                                 "Import std.text\n"
+                                 "Local bytes = [1, 2, 3] As UInt8[]\n"
+                                 "Print(Base64.Decode(Base64.Encode(bytes)) ?? [])\n"
+                                 "Print(Hex.Decode(Hex.Encode(bytes)) ?? [])\n",
+                                 fb::build_mode_t::DEBUG, "x86_64-w64-windows-gnu");
+    REQUIRE_FALSE(ir.empty());
+    for (const auto& [function, runtime] : {
+             std::pair{ "fb.std.text.encoding.Base64.Encode(", "fb_text_base64_encode" },
+             std::pair{ "fb.std.text.encoding.Base64.Decode(", "fb_text_base64_decode" },
+             std::pair{ "fb.std.text.encoding.Hex.Encode(", "fb_text_hex_encode" },
+             std::pair{ "fb.std.text.encoding.Hex.Decode(", "fb_text_hex_decode" },
+         }) {
+        CAPTURE(function);
+        CHECK(calls_in(ir, function, runtime) == 1);
+        CHECK(calls_in(ir, function, "fb_array_push") == 0);
+    }
+}

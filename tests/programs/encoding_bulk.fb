@@ -1,0 +1,23 @@
+// Base64 and hex are written and read by one call to the runtime each: what Decode gives is an
+// array of just its bytes, made at once, where adding them one at a time grew 300 bytes' room to
+// 512, and what isn't Base64 or hex gives Null wherever in the text it's found.
+Import std.core
+Import std.collections
+Import std.text
+
+Local bytes: UInt8[] = []
+For i = 0 Until 300
+    bytes.Add((i * 7) As UInt8)
+End For
+
+Local base64 = Base64.Decode(Base64.Encode(bytes)) ?? []
+Print(base64.Count, base64.Capacity, base64 == bytes)
+Local url = Base64.Decode(Base64.Encode(bytes, True, False), True) ?? []
+Print(url.Count, url.Capacity, url == bytes)
+Local hex = Hex.Decode(Hex.Encode(bytes, True)) ?? []
+Print(hex.Count, hex.Capacity, hex == bytes)
+
+Print(Base64.Decode("aGVsbG8*") == Null, Base64.Decode("*GVsbG8") == Null,
+      Hex.Decode("abcdzz") == Null, Hex.Decode("zzabcd") == Null, Hex.Decode("\u{E9}1") == Null)
+Print(Base64.Encode([] As UInt8[]) == "", Hex.Encode([] As UInt8[]) == "",
+      Base64.Decode("") ?? [1], Hex.Decode("") ?? [1])

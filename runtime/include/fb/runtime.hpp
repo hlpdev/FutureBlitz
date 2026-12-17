@@ -439,6 +439,20 @@ void fb_text_append(fb_array_t* into, const fb_string_t* text);
 fb_string_t* fb_text_join(const fb_array_t* parts, const fb_string_t* separator);
 /// A new String of `text` `count` times. Panics past the most a String holds.
 fb_string_t* fb_text_repeat(const fb_string_t* text, std::int64_t count);
+/// A new String of a UInt8[]'s Base64, URL-safe when `url_safe` is 1, with "=" filling out its
+/// end when `padding` is 1, or null past the most a String holds.
+fb_string_t* fb_text_base64_encode(const fb_array_t* bytes, std::int32_t url_safe,
+                                   std::int32_t padding);
+/// Adds the bytes Base64 `text` holds, URL-safe when `url_safe` is 1, with "=" filling out its end
+/// or not, to `into`, a UInt8[], and gives 1, or gives 0 and adds none when it isn't Base64.
+std::int32_t fb_text_base64_decode(const fb_string_t* text, std::int32_t url_safe,
+                                   fb_array_t* into);
+/// A new String of a UInt8[]'s hex, its digits from "A" to "F" when `upper` is 1, or null past
+/// the most a String holds.
+fb_string_t* fb_text_hex_encode(const fb_array_t* bytes, std::int32_t upper);
+/// Adds the bytes hex `text` holds, two digits each, in either case, to `into`, a UInt8[], and
+/// gives 1, or gives 0 and adds none when it isn't hex.
+std::int32_t fb_text_hex_decode(const fb_string_t* text, fb_array_t* into);
 
 // What std.text needs of Unicode's data, over utf8proc, which a program links only when it calls
 // these.

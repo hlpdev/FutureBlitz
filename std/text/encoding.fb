@@ -26,6 +26,10 @@ Extern "runtime"
     Function fb_text_append(into: UInt8[], text: String)
     Function fb_text_from_utf8(bytes: UInt8[], start: Int64, count: Int64): String?
     Function fb_text_byte(text: String, at: Int64): UInt8
+    Function fb_text_base64_encode(bytes: UInt8[], urlSafe: Int32, padding: Int32): String?
+    Function fb_text_base64_decode(text: String, urlSafe: Int32, into: UInt8[]): Int32
+    Function fb_text_hex_encode(bytes: UInt8[], upper: Int32): String?
+    Function fb_text_hex_decode(text: String, into: UInt8[]): Int32
 End Extern
 
 /// The encodings Encode and Decode take, beside UTF-8.
@@ -250,32 +254,15 @@ Public Struct Base64
     /// says.
     Public Static Method Encode(bytes: UInt8[], urlSafe: Bool = False,
                                 padding: Bool = True): String
-        Local alphabet = Base64Alphabet(urlSafe)
-        Local text: UInt8[] = []
-        For at = 0 Until bytes.Count Step 3
-            Local left = bytes.Count - at
-            Local group = (bytes[at] As Int) << 16
-            If left > 1 Then group = group | ((bytes[at + 1] As Int) << 8)
-            If left > 2 Then group = group | (bytes[at + 2] As Int)
-            Local characters = left > 2 ? 4 : left + 1
-            For i = 0 Until 4
-                If i < characters
-                    text.Add(alphabet[(group >> (18 - 6 * i)) & 0x3F])
-                ElseIf padding
-                    text.Add(61)
-                End If
-            End For
-        End For
-
-        Return fb_text_from_utf8(text, 0, text.Count) ?? ""
+        Return fb_text_base64_encode(bytes, urlSafe ? 1 : 0, padding ? 1 : 0) ?? ""
     End Method
 
     /// The bytes Base64 `text` holds, in its URL-safe form when `urlSafe` says, with "=" filling
     /// out its end or not, or Null when it isn't Base64.
     Public Static Method Decode(text: String, urlSafe: Bool = False): UInt8[]?
-        Local values = SymbolValues(text, Base64Alphabet(urlSafe), False, 4, [0, 2, 3])
-        If values == Null Then Return Null
-        Return FromBits(values, 6)
+        Local bytes: UInt8[] = []
+        If fb_text_base64_decode(text, urlSafe ? 1 : 0, bytes) == 0 Then Return Null
+        Return bytes
     End Method
 End Struct
 
@@ -294,28 +281,13 @@ Public Struct Hex
 
     /// `bytes` as hex, its digits from "A" to "F" when `upper` says.
     Public Static Method Encode(bytes: UInt8[], upper: Bool = False): String
-        Local digits = (upper ? "0123456789ABCDEF" : "0123456789abcdef").Bytes
-        Local text: UInt8[] = []
-        For byte In bytes
-            text.Add(digits[(byte As Int) >> 4])
-            text.Add(digits[(byte As Int) & 0xF])
-        End For
-
-        Return fb_text_from_utf8(text, 0, text.Count) ?? ""
+        Return fb_text_hex_encode(bytes, upper ? 1 : 0) ?? ""
     End Method
 
     /// The bytes hex `text` holds, two digits each, in either case, or Null when it isn't hex.
     Public Static Method Decode(text: String): UInt8[]?
-        Local chars = text.Chars
-        If chars.Count % 2 != 0 Then Return Null
         Local bytes: UInt8[] = []
-        For at = 0 Until chars.Count Step 2
-            Local high = HexValue(chars[at])
-            Local low = HexValue(chars[at + 1])
-            If high < 0 || low < 0 Then Return Null
-            bytes.Add(((high << 4) | low) As UInt8)
-        End For
-
+        If fb_text_hex_decode(text, bytes) == 0 Then Return Null
         Return bytes
     End Method
 End Struct
@@ -698,12 +670,6 @@ Function HexValue(c: Char): Int
     If c >= 'a' && c <= 'f' Then Return (c As Int) - ('a' As Int) + 10
     If c >= 'A' && c <= 'F' Then Return (c As Int) - ('A' As Int) + 10
     Return -1
-End Function
-
-/// Base64's 64 characters, as bytes, in its URL-safe form when urlSafe says.
-Function Base64Alphabet(urlSafe: Bool): UInt8[]
-    Local last = urlSafe ? "-_" : "+/"
-    Return ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" + last).Bytes
 End Function
 
 /// Each character of text's place in alphabet, an uppercase one's for a lowercase one when
