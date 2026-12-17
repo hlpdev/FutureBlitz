@@ -1,0 +1,31 @@
+// A JsonWriter writes its JSON into one buffer of bytes: strings quoted with each escape, keys,
+// integers, Doubles, and indents, read back as they were written.
+Import std.core
+Import std.data
+
+Local writer = JsonWriter(2)
+writer.BeginObject()
+writer.Key("quote\"slash\\")
+writer.WriteString("\u{1}\u{1F}\u{8}\u{C}\n\r\t é \u{1F600}")
+writer.Key("numbers")
+writer.BeginArray()
+writer.WriteInt(-9223372036854775807 - 1)
+writer.WriteUInt(18446744073709551615)
+writer.WriteDouble(2.0)
+writer.WriteDouble(1e300)
+writer.WriteBool(False)
+writer.WriteNull()
+writer.EndArray()
+writer.Key("")
+writer.BeginObject()
+writer.EndObject()
+writer.EndObject()
+Local text = writer.ToString()
+Print(text)
+Try
+    Local back = Json.Read(text)
+    Print(back["quote\"slash\\"]?.AsString() == "\u{1}\u{1F}\u{8}\u{C}\n\r\t é \u{1F600}")
+    Print(Json.Write(back) == Json.Write(Try Json.Read(Json.Write(back))))
+Catch e
+    Print("failed: {e.Message}")
+End Try

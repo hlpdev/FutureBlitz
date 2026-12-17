@@ -5,6 +5,7 @@
 
 #include "fb/data.hpp"
 #include "fb/runtime.hpp"
+#include "internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -557,6 +558,48 @@ const reader_t& place_of(reader_t& reader) {
     return reader;
 }
 
+/// The letter after the backslash that escapes `c` in a JSON string, or 0 for a character that
+/// isn't escaped that way.
+char escape_of(const char c) {
+    switch (c) {
+    case '"':
+        return '"';
+    case '\\':
+        return '\\';
+    case '\b':
+        return 'b';
+    case '\f':
+        return 'f';
+    case '\n':
+        return 'n';
+    case '\r':
+        return 'r';
+    case '\t':
+        return 't';
+    default:
+        return 0;
+    }
+}
+
+/// How many bytes `c` takes in a JSON string: 2 escaped with a letter, 6 as \u00XX for another
+/// control character, and 1 for the rest.
+std::int64_t escaped_length(const char c) {
+    if (escape_of(c) != 0) {
+        return 2;
+    }
+
+    return static_cast<unsigned char>(c) < 0x20 ? 6 : 1;
+}
+
+/// Adds an integer's digits to a UInt8[].
+template <typename Number>
+void append_number(fb_array_t* into, const Number value) {
+    std::array<char, 24> buffer{};
+    char* const end = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value).ptr;
+    const auto length = static_cast<std::int64_t>(end - buffer.data());
+    std::copy(buffer.data(), end, static_cast<char*>(fb::runtime::append(into, 1, length)));
+}
+
 } // namespace
 
 extern "C" {
@@ -610,61 +653,61 @@ fb_string_t* fb_json_error(void* reader) {
     return string_of(reader_of(reader).error);
 }
 
-fb_string_t* fb_json_quote(const fb_string_t* text) {
+void fb_json_append_quoted(fb_array_t* into, const fb_string_t* text) {
     static constexpr std::string_view digits = "0123456789abcdef";
-    std::string quoted = "\"";
-    for (const char c : view_of(text)) {
+    // How long it is quoted first, so the bytes go straight in.
+    const std::string_view from = view_of(text);
+    std::int64_t length = 2;
+    for (const char c : from) {
+        length += escaped_length(c);
+    }
+
+    auto* out = static_cast<char*>(fb::runtime::append(into, 1, length));
+    *out++ = '"';
+    for (const char c : from) {
         const auto code = static_cast<unsigned char>(c);
-        switch (c) {
-        case '"':
-            quoted += "\\\"";
-            break;
-        case '\\':
-            quoted += "\\\\";
-            break;
-        case '\b':
-            quoted += "\\b";
-            break;
-        case '\f':
-            quoted += "\\f";
-            break;
-        case '\n':
-            quoted += "\\n";
-            break;
-        case '\r':
-            quoted += "\\r";
-            break;
-        case '\t':
-            quoted += "\\t";
-            break;
-        default:
-            if (code < 0x20) {
-                quoted += "\\u00";
-                quoted += digits[code >> 4U];
-                quoted += digits[code & 15U];
-            } else {
-                quoted += c;
+        const char escape = escape_of(c);
+        if (escape != 0) {
+            *out++ = '\\';
+            *out++ = escape;
+        } else if (code < 0x20) {
+            for (const char part :
+                 { '\\', 'u', '0', '0', digits[code >> 4U], digits[code & 15U] }) {
+                *out++ = part;
             }
+        } else {
+            *out++ = c;
         }
     }
 
-    quoted += '"';
-    return string_of(quoted);
+    *out = '"';
 }
 
-fb_string_t* fb_json_number(const double value) {
+void fb_json_append_int(fb_array_t* into, const std::int64_t value) {
+    append_number(into, value);
+}
+
+void fb_json_append_uint(fb_array_t* into, const std::uint64_t value) {
+    append_number(into, value);
+}
+
+std::int32_t fb_json_append_double(fb_array_t* into, const double value) {
     if (!std::isfinite(value)) {
-        return nullptr;
+        return 0;
     }
 
     std::array<char, 64> buffer{};
-    const std::to_chars_result written =
-        std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
-    std::string text(buffer.data(), written.ptr);
-    if (text.find_first_of(".e") == std::string::npos) {
-        text += ".0";
+    char* const end = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value).ptr;
+    const std::string_view text(buffer.data(), end);
+    const bool integral = text.find_first_of(".e") == std::string_view::npos;
+    const auto length = static_cast<std::int64_t>(text.size() + (integral ? 2 : 0));
+    auto* out = static_cast<char*>(fb::runtime::append(into, 1, length));
+    out = std::ranges::copy(text, out).out;
+    if (integral) {
+        out[0] = '.';
+        out[1] = '0';
     }
 
-    return string_of(text);
+    return 1;
 }
 }

@@ -50,9 +50,14 @@ std::int64_t fb_json_line(void* reader);
 std::int64_t fb_json_column(void* reader);
 fb_string_t* fb_json_error(void* reader);
 
-/// `text` as a JSON string: in quotes, with `"`, `\`, and each control character escaped.
-fb_string_t* fb_json_quote(const fb_string_t* text);
-/// `value` as JSON's shortest text that reads back as it, with ".0" after one that would read as
-/// an integer, or null for NaN or an infinity, which JSON doesn't have.
-fb_string_t* fb_json_number(double value);
+/// Adds `text` as a JSON string to `into`, a UInt8[]: in quotes, with `"`, `\`, and each control
+/// character escaped.
+void fb_json_append_quoted(fb_array_t* into, const fb_string_t* text);
+/// Adds an integer's digits to `into`, a UInt8[].
+void fb_json_append_int(fb_array_t* into, std::int64_t value);
+void fb_json_append_uint(fb_array_t* into, std::uint64_t value);
+/// Adds `value` as JSON's shortest text that reads back as it to `into`, a UInt8[], with ".0"
+/// after one that would read as an integer, and gives 1; or gives 0 and adds nothing for NaN or
+/// an infinity, which JSON doesn't have.
+std::int32_t fb_json_append_double(fb_array_t* into, double value);
 }
