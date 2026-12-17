@@ -3,9 +3,9 @@
 What each milestone and step added, by name, and each review's fixes, as CLAUDE.md kept
 them while each was built. Newest first.
 
-## After 1.5.2
+## 1.5.3
 
-fb test's output, fb-lsp's memory, and arrays sized and copied at once, for scpcb-x (2026-12-17).
+A memory leak in fb-lsp fixed, `fb test`'s output, and arrays sized and copied at once, for scpcb-x (2026-12-17).
 
 - **Each test's line as it ends** (found-by-projects' "`fb test` saying each test's result as it
   ends"): fb test read the tests' report only once their program ended, so piped to a file it
