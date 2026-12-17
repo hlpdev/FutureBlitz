@@ -23,8 +23,12 @@ Extern "runtime"
     Function fb_json_line(reader: Ptr<Void>): Int64
     Function fb_json_column(reader: Ptr<Void>): Int64
     Function fb_json_error(reader: Ptr<Void>): String
-    Function fb_json_quote(text: String): String
-    Function fb_json_number(value: Double): String?
+    Function fb_json_append_quoted(into: UInt8[], text: String)
+    Function fb_json_append_int(into: UInt8[], value: Int64)
+    Function fb_json_append_uint(into: UInt8[], value: UInt64)
+    Function fb_json_append_double(into: UInt8[], value: Double): Int32
+    Function fb_text_append(into: UInt8[], text: String)
+    Function fb_string_from_array(bytes: UInt8[]): String
 End Extern
 
 /// How deep a JsonReader reads arrays and objects nested in each other unless it's told.
@@ -235,7 +239,8 @@ End Class
 /// Expect(written.Path("scores[1]")?.AsInt() == 5)
 /// ```
 Public Class JsonWriter Implements Printable
-    Field Parts: String[] = []
+    /// The JSON written so far, as UTF-8.
+    Field Bytes: UInt8[] = []
     Field Spaces: Int
     /// For each array or object open, True for an object, and how many values it has so far.
     Field Objects: Bool[] = []
@@ -266,7 +271,7 @@ Public Class JsonWriter Implements Printable
     /// value.
     @PanicsAtCaller
     Public Method EndObject()
-        Close(True, "EndObject", "}}")
+        Close(True, "EndObject", 125)
     End Method
 
     /// Starts an array, whose values come next. Panics where a value can't go.
@@ -278,7 +283,7 @@ Public Class JsonWriter Implements Printable
     /// Ends the array that's open. Panics when the innermost open one is an object.
     @PanicsAtCaller
     Public Method EndArray()
-        Close(False, "EndArray", "]")
+        Close(False, "EndArray", 93)
     End Method
 
     /// An object's next key, whose value comes next.
@@ -289,27 +294,37 @@ Public Class JsonWriter Implements Printable
         End If
 
         Separate()
-        Parts.Add(fb_json_quote(name))
-        Parts.Add(Spaces > 0 ? ": " : ":")
+        fb_json_append_quoted(Bytes, name)
+        Bytes.Add(58)
+        If Spaces > 0 Then Bytes.Add(32)
         Keyed = True
     End Method
 
     /// Writes `value` as a string, in quotes, with JSON's escapes. Panics where a value can't go.
     @PanicsAtCaller
     Public Method WriteString(value: String)
-        Scalar("WriteString", fb_json_quote(value))
+        Place("WriteString")
+        Separate()
+        fb_json_append_quoted(Bytes, value)
+        Ended()
     End Method
 
     /// Writes `value` as a number. Panics where a value can't go.
     @PanicsAtCaller
     Public Method WriteInt(value: Int64)
-        Scalar("WriteInt", "{value}")
+        Place("WriteInt")
+        Separate()
+        fb_json_append_int(Bytes, value)
+        Ended()
     End Method
 
     /// Writes `value` as a number. Panics where a value can't go.
     @PanicsAtCaller
     Public Method WriteUInt(value: UInt64)
-        Scalar("WriteUInt", "{value}")
+        Place("WriteUInt")
+        Separate()
+        fb_json_append_uint(Bytes, value)
+        Ended()
     End Method
 
     /// A Double, as the shortest text that reads back as it, with ".0" after one that would read
@@ -317,12 +332,15 @@ Public Class JsonWriter Implements Printable
     /// doesn't have.
     @PanicsAtCaller
     Public Method WriteDouble(value: Double)
-        Local text = fb_json_number(value)
-        If text == Null
+        // Only a finite one less itself is 0.
+        If value - value != 0.0
             Panic("JSON can't hold {value}: it has no NaN or infinity")
         End If
 
-        Scalar("WriteDouble", text)
+        Place("WriteDouble")
+        Separate()
+        fb_json_append_double(Bytes, value)
+        Ended()
     End Method
 
     /// Writes `value` as true or false. Panics where a value can't go.
@@ -338,7 +356,7 @@ Public Class JsonWriter Implements Printable
     End Method
 
     /// The JSON written so far.
-    Public Method ToString(): String => Parts.Join("")
+    Public Method ToString(): String => fb_string_from_array(Bytes)
 
     /// Panics where a value can't come next: after the document's, or in an object before its key.
     @PanicsAtCaller
@@ -355,7 +373,7 @@ Public Class JsonWriter Implements Printable
     /// Starts a value: after a comma and a line break when an array has others before it.
     Method Separate()
         If Objects.Count == 0 || Keyed Then Return
-        If Counts[Counts.Count - 1] > 0 Then Parts.Add(",")
+        If Counts[Counts.Count - 1] > 0 Then Bytes.Add(44)
         Counts[Counts.Count - 1] += 1
         NewLine(Objects.Count)
     End Method
@@ -363,18 +381,17 @@ Public Class JsonWriter Implements Printable
     /// A line break and depth levels of indent, when there's an indent.
     Method NewLine(depth: Int)
         If Spaces == 0 Then Return
-        Local text = "\n"
+        Bytes.Add(10)
         For i = 1 To depth * Spaces
-            text = text + " "
+            Bytes.Add(32)
         End For
-        Parts.Add(text)
     End Method
 
     @PanicsAtCaller
     Method Scalar(called: String, text: String)
         Place(called)
         Separate()
-        Parts.Add(text)
+        fb_text_append(Bytes, text)
         Ended()
     End Method
 
@@ -382,14 +399,14 @@ Public Class JsonWriter Implements Printable
     Method Open(isObject: Bool, called: String)
         Place(called)
         Separate()
-        Parts.Add(isObject ? "{{" : "[")
+        Bytes.Add(isObject ? 123 : 91)
         Keyed = False
         Objects.Add(isObject)
         Counts.Add(0)
     End Method
 
     @PanicsAtCaller
-    Method Close(isObject: Bool, called: String, text: String)
+    Method Close(isObject: Bool, called: String, bracket: UInt8)
         If Objects.Count == 0 || Objects[Objects.Count - 1] != isObject || Keyed
             Local what = isObject ? "an object" : "an array"
             Panic("JsonWriter.{called} needs {what} open, with no Key waiting for its value")
@@ -399,7 +416,7 @@ Public Class JsonWriter Implements Printable
         Objects.RemoveLast()
         Counts.RemoveLast()
         If count > 0 Then NewLine(Objects.Count)
-        Parts.Add(text)
+        Bytes.Add(bracket)
         Ended()
     End Method
 

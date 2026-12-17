@@ -70,6 +70,16 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   Test: object_tls_tests.cpp, whose binary is linked on MinGW with
   `--wrap=__emutls_get_address`, counts no emutls reads for 2000 objects made and let go, where
   there were 8000.
+- **JsonWriter** kept each part it wrote, each number, comma, and quoted string, as a String of
+  its own, and joined them in ToString. It writes into one UInt8[] now: the runtime's
+  `fb_json_append_quoted`, `_int`, `_uint`, and `_double`, in place of `fb_json_quote` and
+  `fb_json_number`, add straight to it, and ToString makes the String from it once. Writing 1M
+  Ints with WriteInt went from 50 ms to 14 ms, ToString from 47 ms to 10 ms, and Json's Write of
+  1M Ints from 220 ms to 100 ms, most of which is now reading 1M Values scattered in memory.
+  Tests: a codegen test that WriteInt calls `fb_json_append_int` and no `fb_string_from_int`,
+  WriteString and Key `fb_json_append_quoted`, and ToString `fb_string_from_array`, and program
+  `json_writer_bytes`, of every escape, the integers' ends, Doubles, and indents, as the old
+  writer wrote them.
 
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 

@@ -462,3 +462,23 @@ TEST_CASE("Base64 and hex are written and read by one call to the runtime each",
         CHECK(calls_in(ir, function, "fb_array_push") == 0);
     }
 }
+
+TEST_CASE("a JsonWriter writes into one buffer of bytes, not a String for each part", "[codegen]") {
+    const std::string ir = ir_of("Import std.core\n"
+                                 "Import std.data\n"
+                                 "Local writer = JsonWriter()\n"
+                                 "writer.BeginObject()\n"
+                                 "writer.Key(\"a\")\n"
+                                 "writer.WriteInt(1)\n"
+                                 "writer.Key(\"b\")\n"
+                                 "writer.WriteString(\"x\")\n"
+                                 "writer.EndObject()\n"
+                                 "Print(writer.ToString())\n",
+                                 fb::build_mode_t::DEBUG, "x86_64-w64-windows-gnu");
+    REQUIRE_FALSE(ir.empty());
+    CHECK(calls_in(ir, "fb.std.data.json.JsonWriter.WriteInt(", "fb_string_from_int") == 0);
+    CHECK(calls_in(ir, "fb.std.data.json.JsonWriter.WriteInt(", "fb_json_append_int") == 1);
+    CHECK(calls_in(ir, "fb.std.data.json.JsonWriter.WriteString(", "fb_json_append_quoted") == 1);
+    CHECK(calls_in(ir, "fb.std.data.json.JsonWriter.Key(", "fb_json_append_quoted") == 1);
+    CHECK(calls_in(ir, "fb.std.data.json.JsonWriter.ToString(", "fb_string_from_array") == 1);
+}
