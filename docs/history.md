@@ -100,6 +100,13 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   random, sorted, reversed, and equal arrays of 0 to 100000, stability, and orders that
   contradict themselves, one of which takes the heap sort; and `panic_sort_unstable_big`'s
   first comparisons are the median's now.
+- **SplitWhitespace and Trim** went over each character with a runtime call to decode it and
+  Char.IsWhitespace in fb. The runtime's `fb_text_skip_whitespace` scans to the next whitespace,
+  or past it, in one call, ASCII a byte at a time, with the same White_Space set. Ten
+  SplitWhitespaces of 8 MB of words went from 1.45 s to 1.09 s; most of what's left is a String
+  for each word, and letting them go. Tests: a codegen test that Skipped and Unskipped call
+  `fb_text_skip_whitespace`, and program `string_split_whitespace`, of each White_Space
+  character, and others near them that aren't, as the old code split them.
 
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 

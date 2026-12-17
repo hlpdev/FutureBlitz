@@ -553,3 +553,17 @@ TEST_CASE("an array's Sort and SortUnstable compare by the type's own order, not
     REQUIRE_FALSE(by_func.empty());
     CHECK(indirect_calls_in(by_func, "fb.std.core.iterator.FuncOrder<Int32>.Before(") == 1);
 }
+
+TEST_CASE("a String's words are found by the runtime's scan, not a call for each character",
+          "[codegen]") {
+    const std::string ir = ir_of("Import std.core\n"
+                                 "Import std.text\n"
+                                 "Print(\" a b \".SplitWhitespace(), \" c \".Trim())\n",
+                                 fb::build_mode_t::DEBUG, "x86_64-w64-windows-gnu");
+    REQUIRE_FALSE(ir.empty());
+    for (const std::string_view function :
+         { "fb.std.text.string.String.Skipped(", "fb.std.text.string.String.Unskipped(" }) {
+        CAPTURE(function);
+        CHECK(calls_in(ir, function, "fb_text_skip_whitespace") == 1);
+    }
+}

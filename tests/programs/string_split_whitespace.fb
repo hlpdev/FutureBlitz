@@ -1,0 +1,19 @@
+// SplitWhitespace and Trim skip Unicode's White_Space, as Char.IsWhitespace has it: ASCII's
+// tab to carriage return and space, U+0085 and U+00A0, and the wider ones from U+1680 to U+3000;
+// not U+001C to U+001F, U+180E, or the zero-width space U+200B, which split nothing.
+Import std.core
+Import std.text
+
+Local spaces = ["\t", "\n", "\u{B}", "\u{C}", "\r", " ", "\u{85}", "\u{A0}", "\u{1680}", "\u{2000}",
+                "\u{2005}", "\u{200A}", "\u{2028}", "\u{2029}", "\u{202F}", "\u{205F}", "\u{3000}"]
+For space In spaces
+    Local words = "a{space}é{space}{space}中{space}".SplitWhitespace()
+    Print(words.Count, words, "{space}x {space}".Trim() == "x")
+End For
+
+For other In ["\u{1C}", "\u{1F}", "\u{180E}", "\u{200B}", "\u{2060}", "\u{FEFF}"]
+    Print("a{other}b c".SplitWhitespace().Count)
+End For
+
+Print("".SplitWhitespace(), "   ".SplitWhitespace(),
+      " \u{3000}one\u{2003}two😀\t".SplitWhitespace())
