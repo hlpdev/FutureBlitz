@@ -109,6 +109,16 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   for each word, and letting them go. Tests: a codegen test that Skipped and Unskipped call
   `fb_text_skip_whitespace`, and program `string_split_whitespace`, of each White_Space
   character, and others near them that aren't, as the old code split them.
+- **A Map's growth, and Private Methods.** Grow filled its buckets with an Add for each; it resizes
+  once now. What a Map's lookups spent more on was BucketOf, which every lookup called through the
+  Map's Method table, since Map isn't Final. A call to a Class's Private Method that no Method
+  overrides, as only its own file could, runs it as itself now; one that's overridden, or Abstract,
+  still goes through the table, and the Method keeps its place there. Five Maps of 2M Ints went from
+  780 ms to 690 ms. The codegen tests' count of calls through a table no longer takes a call whose
+  return type is a tuple's for one. Tests: a codegen test that a Map's IndexOf, Append, Grow, and
+  Add make no call through a table, and Grow no push, while a Private Method a Class in its file
+  overrides is still called through one, and program `class_private_dispatch`, of overrides through
+  a base Class's reference, its own code, and Super.
 
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 

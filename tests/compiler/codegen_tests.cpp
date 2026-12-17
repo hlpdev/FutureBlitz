@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -77,12 +78,25 @@ std::size_t indirect_calls_in(const std::string_view ir, const std::string_view 
             continue;
         }
 
+        // An indirect call's callee is a value, "%5(", ahead of any "@": a return type like
+        // %"fb.(Int32, Int32)" isn't one.
         const std::string_view code = ir.substr(body, end - body);
         for (std::size_t found = code.find("call "); found != std::string_view::npos;
              found = code.find("call ", found + 1)) {
-            const std::string_view callee = code.substr(found, code.find('(', found) - found);
-            if (callee.contains('%') && !callee.contains('@')) {
-                ++count;
+            const std::string_view line = code.substr(found, code.find('\n', found) - found);
+            const std::string_view callee = line.substr(0, line.find('@'));
+            for (std::size_t value = callee.find('%'); value != std::string_view::npos;
+                 value = callee.find('%', value + 1)) {
+                std::size_t digits = value + 1;
+                while (digits < callee.size() &&
+                       std::isdigit(static_cast<unsigned char>(callee[digits])) != 0) {
+                    ++digits;
+                }
+
+                if (digits > value + 1 && digits < callee.size() && callee[digits] == '(') {
+                    ++count;
+                    break;
+                }
             }
         }
     }
@@ -566,4 +580,33 @@ TEST_CASE("a String's words are found by the runtime's scan, not a call for each
         CAPTURE(function);
         CHECK(calls_in(ir, function, "fb_text_skip_whitespace") == 1);
     }
+}
+
+TEST_CASE("a Private Method that nothing overrides is called as itself, not through the table",
+          "[codegen]") {
+    const std::string ir = ir_of("Import std.core\n"
+                                 "Import std.collections\n"
+                                 "Class Shape\n"
+                                 "    Method Name(): String => \"shape\"\n"
+                                 "    Method Sides(): Int => 0\n"
+                                 "    Method Describe(): String => \"{Name()} {Sides()}\"\n"
+                                 "End Class\n"
+                                 "Class Square Extends Shape\n"
+                                 "    Override Method Name(): String => \"square\"\n"
+                                 "End Class\n"
+                                 "Local map = Map<Int, Int>()\n"
+                                 "map.Add(1, 2)\n"
+                                 "Print(Square().Describe(), map[1], map.Contains(3))\n",
+                                 fb::build_mode_t::DEBUG, "x86_64-w64-windows-gnu");
+    REQUIRE_FALSE(ir.empty());
+    // Name is overridden, so Describe calls it through the table; Sides isn't.
+    CHECK(indirect_calls_in(ir, "fb.Shape.Describe(") == 1);
+    for (const std::string_view method : { "IndexOf(", "Append(", "Grow(", "Add(" }) {
+        CAPTURE(method);
+        CHECK(indirect_calls_in(
+                  ir, std::format("fb.std.collections.map.Map<Int32, Int32>.{}", method)) == 0);
+    }
+
+    // Its buckets grow with one resize, not an add for each.
+    CHECK(calls_in(ir, "fb.std.collections.map.Map<Int32, Int32>.Grow(", "fb_array_push") == 0);
 }

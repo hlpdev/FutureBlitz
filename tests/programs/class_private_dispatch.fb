@@ -1,0 +1,41 @@
+// A Private Method that a Class in its file overrides still runs the object's override, through
+// a reference of the base Class, from the base's own code, and as Super's; one that nothing
+// overrides runs as itself.
+Import std.core
+
+Class Shape
+    Method Name(): String => "shape"
+    Method Sides(): Int => 0
+    Method Describe(): String => "{Name()} with {Sides()} sides"
+End Class
+
+Class Square Extends Shape
+    Override Method Name(): String => "square"
+    Override Method Sides(): Int => 4
+End Class
+
+Class Tile Extends Square
+    Override Method Name(): String => "tile, a {Super.Name()}"
+End Class
+
+Class Counter
+    Field Count: Int
+    Method Step()
+        Count += 1
+    End Method
+
+    Method Run(times: Int)
+        For i = 1 To times
+            Step()
+        End For
+    End Method
+End Class
+
+Local shapes: Shape[] = [Shape(), Square(), Tile()]
+For shape In shapes
+    Print(shape.Describe(), shape.Name())
+End For
+
+Local counter = Counter()
+counter.Run(3)
+Print(counter.Count)

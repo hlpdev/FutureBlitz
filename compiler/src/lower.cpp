@@ -254,6 +254,12 @@ public:
             }
         }
 
+        for (const symbol_t& symbol : analysis.symbols) {
+            if (symbol.overrides) {
+                m_overridden.insert(*symbol.overrides);
+            }
+        }
+
         // What implements an Interface's Method that throws is called through its table the
         // same way, with an error variable, whether or not it throws itself.
         for (const conformance_t& conformance : analysis.conformances) {
@@ -625,6 +631,8 @@ private:
     std::unordered_map<stmt_id_t, std::uint32_t> m_item_order;
     /// The Methods that implement an Interface's Method that throws.
     std::unordered_set<symbol_id_t> m_takes_error;
+    /// The Methods that a Method overrides.
+    std::unordered_set<symbol_id_t> m_overridden;
     /// While lowering a copy of a For Field's or For Method's body: the member each loop's
     /// variable is, by the variable.
     std::unordered_map<symbol_id_t, reflected_t> m_reflected;
@@ -2312,6 +2320,15 @@ private:
                method.type_parameters.empty() && method.constraints.empty() && !method.extended &&
                !copies_outside_table(method) &&
                !m_analysis.symbol(m_declared_types.at(method.owner)).modifiers.is_final;
+    }
+
+    /// Whether a call to a Class's Method goes through the object's Method table: a virtual one's
+    /// does, unless it's Private and nothing overrides it, as only its own file could, so the
+    /// call runs it as itself. Its place in the table stays.
+    [[nodiscard]] bool is_dispatched(const symbol_id_t id) const {
+        const symbol_t& method = m_analysis.symbol(id);
+        return is_virtual(method) && (method.modifiers.visibility != visibility_t::PRIVATE ||
+                                      method.modifiers.is_abstract || m_overridden.contains(id));
     }
 
     void begin_function(const function_id_t id) {
@@ -5044,7 +5061,7 @@ private:
             .function = function_of(target, arguments),
             .arguments = { { .value = receiver, .by_ref = callee.by_ref && !is_object(type) } },
         };
-        if (is_virtual(callee)) {
+        if (is_dispatched(target)) {
             call.slot = slot_of(target);
         }
 
@@ -6415,7 +6432,7 @@ private:
             .function = function_of(add, implementation_arguments(expr_type(id), add)),
             .arguments = { { .value = map }, { .value = key }, { .value = value } },
         };
-        if (is_virtual(m_analysis.symbol(add))) {
+        if (is_dispatched(add)) {
             call.slot = slot_of(add);
         }
 
@@ -7675,7 +7692,7 @@ private:
         } else {
             const symbol_id_t found = expect(implementation(type, method));
             call.function = function_of(found, implementation_arguments(type, found));
-            if (is_virtual(m_analysis.symbol(found))) {
+            if (is_dispatched(found)) {
                 call.slot = slot_of(found);
             }
 
@@ -7761,7 +7778,7 @@ private:
         } else {
             const symbol_id_t found = expect(implementation(type, method));
             call.function = function_of(found, implementation_arguments(type, found));
-            if (is_virtual(m_analysis.symbol(found))) {
+            if (is_dispatched(found)) {
                 call.slot = slot_of(found);
             }
 
@@ -7791,7 +7808,7 @@ private:
                     .function = function_of(*own, implementation_arguments(type, *own)),
                     .arguments = { { .value = value } },
                 };
-                if (is_virtual(m_analysis.symbol(*own))) {
+                if (is_dispatched(*own)) {
                     call.slot = slot_of(*own);
                 }
 
@@ -8860,7 +8877,7 @@ private:
             .function = function_of(*hook, implementation_arguments(type, *hook)),
             .arguments = { { .value = made, .by_ref = method.by_ref } },
         };
-        if (is_virtual(method)) {
+        if (is_dispatched(*hook)) {
             call.slot = slot_of(*hook);
         }
 
@@ -8885,7 +8902,7 @@ private:
                 .function = function_of(*own, implementation_arguments(type, *own)),
                 .arguments = { { .value = x } },
             };
-            if (is_virtual(m_analysis.symbol(*own))) {
+            if (is_dispatched(*own)) {
                 call.slot = slot_of(*own);
             }
 
@@ -10844,7 +10861,7 @@ private:
                 call.arguments.push_back({ .value = settled(lower_value(operands[i]), later[i]) });
             }
 
-            if (is_virtual(m_analysis.symbol(method))) {
+            if (is_dispatched(method)) {
                 call.slot = slot_of(method);
             }
 
@@ -11370,7 +11387,7 @@ private:
                 .function = function_of(expect(info.symbol), type_arguments),
                 .arguments = std::move(arguments),
             };
-            if (is_virtual(function) && !on_super) {
+            if (is_dispatched(expect(info.symbol)) && !on_super) {
                 start.slot = slot_of(expect(info.symbol));
             }
 
@@ -11383,7 +11400,7 @@ private:
             .function = function_of(expect(info.symbol), type_arguments),
             .arguments = std::move(arguments),
         };
-        if (is_virtual(function) && !on_super) {
+        if (is_dispatched(expect(info.symbol)) && !on_super) {
             call.slot = slot_of(expect(info.symbol));
         }
 
@@ -11492,7 +11509,7 @@ private:
         if (dynamic) {
             call.slot = interface_slot(required);
             call.interface = interface;
-        } else if (is_virtual(callee)) {
+        } else if (is_dispatched(target)) {
             call.slot = slot_of(target);
         }
 

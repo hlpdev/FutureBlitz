@@ -238,6 +238,7 @@ section.
 | `Extend` adds Methods, Static Methods, Properties, Operators, and Interfaces to a type, as if its declaration had them; not Fields, a New, or a Destroy | a type's data and its making stay in one place |
 | A generic type is extended with its own type parameters' names, `Extend Box<T>`, for every instance; every array is `Extend T[]` | the names mean what they mean in the type, and one Extend fits every instance |
 | What an Extend adds isn't in the Method table: nothing overrides it, and it overrides nothing | an Extend in another file can't change what a Class's objects run |
+| A call to a Class's Private Method that no Method overrides runs it as itself, not through the Method table; it keeps its slot | only its own file could override it, so nothing else can, and a Class's helpers, as a Map's lookups use, cost no load and indirect call |
 | A built-in type, Enum, or array gets the Interfaces an Extend lists, but not the built-in ones | those come with it by the rules for built-in types |
 | An Extend's Where makes what it adds, and what it lists, conditional on its type parameters | `List<T>` is Printable exactly when its elements are |
 | A Class that implements an Interface only through an Extend's Where isn't a value of it yet | each instance's object would need a table of its own, which codegen doesn't make yet |
