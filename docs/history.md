@@ -55,6 +55,12 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   its runtime function once and `fb_array_push` never, and program `encoding_bulk`, where Decode's
   300 bytes had a Capacity of 512 and have 300, and what isn't Base64 or hex gives Null at its
   start and its end.
+- **A Value's Add**, Insert, and `[] =` check that what they're given doesn't hold the Value
+  itself, through Holds, which made a Walk and an array to walk with even for a number or a
+  String, and kept the Walk in that value. One that holds nothing is only itself, which needs no
+  walk: Value.Add of 1M numbers went from 257 ms to 54 ms, and Json's Read of 1M Ints from 575 ms
+  to 163 ms. Test: program `leak_value_add_scalars`, whose leak report counted 3 Walks left with
+  three added values.
 
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 
