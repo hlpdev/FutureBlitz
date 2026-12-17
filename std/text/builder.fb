@@ -125,9 +125,7 @@ Public Class StringBuilder Implements Printable, Writer
     /// U+FFFD. Throws an IOError past the most a String holds, adding none of it.
     Public Method Write(from: Buffer<UInt8>) Throws IOError
         Local bytes = Pending.Clone()
-        For i = 0 Until from.Count
-            bytes.Add(from[i])
-        End For
+        from.AddTo(bytes, from.Count)
 
         Local waiting: UInt8[] = []
         For i = bytes.Count - Unfinished(bytes) Until bytes.Count

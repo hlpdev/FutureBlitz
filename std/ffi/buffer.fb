@@ -165,14 +165,29 @@ Public Class Buffer<T: CData> Implements Iterable<T>
         End If
 
         Local copy: T[] = []
-        copy.Reserve(Length As Int)
-        Unsafe
-            For i = 0 Until Length
-                copy.Add(First[i])
-            End For
-        End Unsafe
-
+        AddTo(copy, Length)
         Return copy
+    End Method
+
+    /// Adds its first `count` T's to the end of `items`, copied at once into the room it grows
+    /// once to make, as Resize grows it. Panics when `count` is negative or more than its Count,
+    /// or the array would hold more than it can.
+    @PanicsAtCaller
+    Package Method AddTo(items: T[], count: Int64)
+        If count < 0 || count > Length
+            Panic("a Buffer of {Values(Length)} can't give {count} of them")
+        End If
+
+        If count == 0 Then Return
+        If count > 2147483647 - items.Count
+            Panic("an array holds at most 2147483647 elements")
+        End If
+
+        Local had = items.Count
+        Unsafe
+            items.Resize(had + (count As Int), First[0])
+            Mem.Copy(AddressOf(items[had]), First, count * SizeOf<T>())
+        End Unsafe
     End Method
 
     /// Its T's, in order.

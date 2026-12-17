@@ -410,3 +410,35 @@ TEST_CASE("an array's Join copies its parts into the String once, not in pairs",
     CHECK(calls_in(ir, "fb.std.collections.array.Joined(", "fb_string_concat") == 0);
     CHECK(calls_in(ir, "fb.std.collections.array.Int32[].Join(", "fb_string_concat") == 0);
 }
+
+TEST_CASE("what a Buffer gives an array is copied at once, not added a value at a time",
+          "[codegen]") {
+    const std::string ir = ir_of("Import std.core\n"
+                                 "Import std.ffi\n"
+                                 "Import std.io\n"
+                                 "Import std.text\n"
+                                 "Local ints = Buffer<Int32>(4).ToArray()\n"
+                                 "Local text = StringBuilder()\n"
+                                 "Try\n"
+                                 "    text.WriteText(\"x\")\n"
+                                 "    Local all = ReadAll(MemoryStream([1, 2] As UInt8[]))\n"
+                                 "    Local reader = BinaryReader(MemoryStream([1] As UInt8[]))\n"
+                                 "    Local one = reader.ReadBytes(1)\n"
+                                 "Catch e As IOError\n"
+                                 "End Try\n",
+                                 fb::build_mode_t::DEBUG, "x86_64-w64-windows-gnu");
+    REQUIRE_FALSE(ir.empty());
+    for (const std::string_view function : {
+             "fb.std.ffi.buffer.Buffer<Int32>.ToArray(",
+             "fb.std.ffi.buffer.Buffer<Int32>.AddTo(",
+             "fb.std.io.streams.Add(",
+             "fb.std.io.binary.BinaryReader.BytesOf(",
+         }) {
+        CAPTURE(function);
+        CHECK(calls_in(ir, function, "fb_array_push") == 0);
+    }
+
+    CHECK(calls_in(ir, "fb.std.ffi.buffer.Buffer<Int32>.AddTo(", "fb_array_resize") == 1);
+    // Only the bytes of a character it waits for the rest of are added one at a time.
+    CHECK(calls_in(ir, "fb.std.text.builder.StringBuilder.Write(", "fb_array_push") == 1);
+}

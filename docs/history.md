@@ -37,6 +37,15 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   that each makes 4 blocks or fewer for 1000 copies of an ASCII text and of "straße ﬁ ΣΣ ", where
   ToUpper and CaseFold made 5016 and 12018; the test binary's operator new, which counts them,
   moved from image_tests.cpp to heap.cpp.
+- **From a Buffer into an array**: a Buffer's ToArray, ReadAll's chunks, a BinaryReader's
+  ReadBytes, and StringBuilder's Write added a value at a time, each a call and an index check.
+  Buffer's Package `AddTo(items, count)` grows the array once with Resize and copies with
+  Mem.Copy, and each of them uses it: at 8 MB, Buffer<UInt8>'s ToArray went from 21.4 ms to 2.1 ms,
+  a MemoryStream's ReadAll from 64.5 ms to 5.3 ms, and gzip through CoderWriter and CoderReader
+  from 179 ms to 108 ms. Tests: a codegen test that ToArray, ReadAll's Add, and BytesOf call
+  `fb_array_push` none of the times they did once, and program `buffer_bulk_copies`, where
+  ReadAll's and ReadBytes' 10000 bytes had a Capacity of 16384 from adding one at a time and have
+  10000.
 
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 
