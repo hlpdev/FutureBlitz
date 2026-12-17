@@ -34,7 +34,7 @@ ENDS = 60
 
 
 class Client:
-    def __init__(self, folder, text, read=True, exit_wait=None):
+    def __init__(self, folder, text, read=True, exit_wait=None, memory_limit=None):
         self.folder = pathlib.Path(folder)
         # Not pathname2url, whose file:/x before Python 3.14 fb-lsp didn't take: Linux's CI checked
         # nothing here, as no document was open.
@@ -45,9 +45,14 @@ class Client:
         environment = dict(os.environ)
         if exit_wait is not None:
             environment["FB_LSP_EXIT_WAIT"] = str(exit_wait)
+        # The most of its own memory it keeps, in mebibytes, past which it ends.
+        if memory_limit is not None:
+            environment["FB_LSP_MEMORY_LIMIT"] = str(memory_limit)
         self.process = subprocess.Popen([LSP], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.DEVNULL, cwd=folder, env=environment)
         self.answers = {}
+        # What it sent that isn't an answer, as window/showMessage.
+        self.notices = []
         self.arrived = threading.Condition()
         if read:
             threading.Thread(target=self._read, daemon=True).start()
@@ -83,6 +88,9 @@ class Client:
                 with self.arrived:
                     self.answers[message["id"]] = message
                     self.arrived.notify_all()
+            elif "method" in message:
+                with self.arrived:
+                    self.notices.append(message)
 
     def answer(self, id, timeout):
         with self.arrived:
@@ -116,6 +124,18 @@ class ProcessTests(unittest.TestCase):
         begun = time.monotonic()
         code = self.client.process.wait(timeout=seconds)
         return code, time.monotonic() - begun
+
+    def test_past_its_memory_limit_it_says_so_and_ends(self):
+        # One case that grows without end mustn't take the whole machine, as one took 89 GB on
+        # scpcb-x: past its limit, here FB_LSP_MEMORY_LIMIT's 1 MiB, fb-lsp says so and ends with
+        # an error, which the editor's client starts it again for.
+        self.client = Client(self.folder.name, QUICK, memory_limit=1)
+        code, _ = self._ends_within(ENDS)
+        self.assertEqual(code, 3)
+        with self.client.arrived:
+            said = [notice["params"]["message"] for notice in self.client.notices
+                    if notice.get("method") == "window/showMessage"]
+        self.assertTrue(any("past its limit" in message for message in said), said)
 
     def test_the_document_is_one_it_has_open(self):
         # What the rest of these depend on: a request of a document it didn't have would be null.

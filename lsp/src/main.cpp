@@ -2,6 +2,7 @@
 // stdin and stdout.
 
 #include "fb/lsp/inbox.hpp"
+#include "fb/lsp/memory.hpp"
 #include "fb/lsp/outbox.hpp"
 #include "fb/lsp/protocol.hpp"
 #include "fb/lsp/server.hpp"
@@ -11,9 +12,11 @@
 #include <chrono>
 #include <csignal>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <format>
 #include <iostream>
 #include <optional>
 #include <ostream>
@@ -35,6 +38,10 @@ constexpr std::size_t most_waiting = std::size_t{ 256 } * 1024 * 1024;
 /// how long one can hold it before fb/ping goes unanswered.
 constexpr std::chrono::seconds default_exit_wait(6);
 constexpr std::chrono::seconds busy_limit(60);
+/// How often fb-lsp looks at how much memory it has, against memory_limit().
+constexpr std::chrono::seconds memory_check(2);
+/// What fb-lsp exits with past its memory limit, an error, for the editor to start it again.
+constexpr int memory_exit_code = 3;
 
 /// default_exit_wait, or for the tests, FB_LSP_EXIT_WAIT's seconds: a test of what's answered
 /// behind a message that holds the thread can't let how busy its machine is decide whether that
@@ -101,6 +108,34 @@ void serve() {
                     std::move(replaces));
     };
     fb::lsp::server_t server(send);
+    // Its own memory, every couple of seconds: past its limit, it says so and ends, as one case
+    // that grows without end mustn't take the whole machine, as one took 89 GB, and the editor
+    // starts it again, with nothing kept. Never detached, as the reader isn't.
+    const fb::stack_thread_t guard([&outbox, &send] {
+        const std::uint64_t limit = fb::lsp::memory_limit(std::getenv("FB_LSP_MEMORY_LIMIT"));
+        const auto gigabytes = [](const std::uint64_t bytes) {
+            return static_cast<double>(bytes) / 1e9;
+        };
+        while (true) {
+            std::this_thread::sleep_for(memory_check);
+            const std::optional<std::uint64_t> used = fb::lsp::own_memory();
+            if (!used || *used <= limit) {
+                continue;
+            }
+
+            const std::string text = std::format(
+                "fb-lsp was using {:.1f} GB of memory, past its limit of {:.1f} GB, so it "
+                "ended; the editor starts it again",
+                gigabytes(*used), gigabytes(limit));
+            std::fputs(std::format("fb-lsp: {}\n", text).c_str(), stderr);
+            send({
+                { "jsonrpc", "2.0" },
+                { "method", "window/showMessage" },
+                { "params", { { "type", 1 }, { "message", text } } },
+            });
+            finish(outbox, memory_exit_code);
+        }
+    });
     // A thread of its own reads, so what waits behind a request is there for the server to see,
     // as a $/cancelRequest of it is, and the client's told the server's going on while the message
     // thread's busy with one message, and that the client's gone whatever it's doing.

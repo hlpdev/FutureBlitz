@@ -2263,23 +2263,11 @@ json_t server_t::tests() {
 
 json_t server_t::tests_json(const tests_found_t& found) const {
     json_t tests = json_t::array();
-    const compilation_t& compilation = *found.compilation;
-    for (const auto& [name, function] : found.tests) {
-        const symbol_t& symbol = compilation.analysis.symbol(function);
-        span_t whole = symbol.span;
-        if (symbol.declaration) {
-            const stmt_t& statement = compilation.ast.get(*symbol.declaration);
-            whole = {
-                .file = statement.span.file,
-                .begin = declaration_begin(statement),
-                .end = statement.span.end,
-            };
-        }
-
+    for (const test_found_t& test : found.tests) {
         tests.push_back({
-            { "name", name },
-            { "label", std::string(symbol.name) },
-            { "range", m_positions.range(compilation.sources.get(whole.file), whole) },
+            { "name", test.name },
+            { "label", test.label },
+            { "range", m_positions.range(*found.source, test.span) },
         });
     }
 

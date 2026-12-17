@@ -9,6 +9,10 @@ list(REMOVE_ITEM FB_LSP_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
 add_library(fb_lsp_server STATIC ${FB_LSP_SOURCES})
 target_include_directories(fb_lsp_server PUBLIC include)
 target_link_libraries(fb_lsp_server PUBLIC fb_compiler nlohmann_json::nlohmann_json)
+# memory.cpp's GetProcessMemoryInfo, which MinGW's psapi has.
+if(WIN32)
+  target_link_libraries(fb_lsp_server PRIVATE psapi)
+endif()
 fb_set_warnings(fb_lsp_server)
 
 add_executable(fb_lsp src/main.cpp)

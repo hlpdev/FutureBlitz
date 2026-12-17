@@ -967,7 +967,10 @@ outline in features.cpp:
   above a program's main file.
 - **The Testing panel**: fb-lsp sends each file's @Test Functions as the checks find them, by fb
   test's names, `fb/tests` (when initializationOptions.tests asks), and answers an `fb/tests`
-  request with all of them. The extension's controller (editors/vscode/src/tests.ts) lists them by
+  request with all of them. What it keeps of each file's is a copy of the file's source and each
+  test's name and span (`tests_found_t`), not the check's compilation, which for a test file
+  checked on its own, as each one a git checkout changes is, is much of its program.
+  The extension's controller (editors/vscode/src/tests.ts) lists them by
   file, runs a file's or a test's with `fb test --exact` and each test's name, which runs only
   those, and reads its output for each one's
   result (`testOutcomes`), and debugs them by building the executable with `fb test -o`, new
@@ -1317,7 +1320,13 @@ it, and for 5 seconds past the last byte it took, not 5 seconds in all, which cu
 short on a busy machine, and every answer behind it, though the client was reading
 (`outbox_t::flush`, by `fd_buffer_t::written`). The tests set the 6 seconds themselves, with
 `FB_LSP_EXIT_WAIT`'s seconds, where a machine's load mustn't decide whether a message outlasts it,
-and make each check slower with `FB_TEST_CHECK_DELAY`'s milliseconds, as a slow machine's are. A write that fails, as the client closed what it reads, ends the process too,
+and make each check slower with `FB_TEST_CHECK_DELAY`'s milliseconds, as a slow machine's are.
+fb-lsp looks at its own memory every 2 seconds, its private bytes on Windows, its resident set on
+Linux, and its footprint on macOS (`own_memory`), and past its limit, a quarter of the machine's
+memory and 8 GiB at least (`memory_limit`), or `FB_LSP_MEMORY_LIMIT`'s mebibytes for the tests, it
+says so in a window/showMessage and on stderr, and ends with code 3, which the editor's client
+starts it again for: one case that grows without end can't take the whole machine.
+A write that fails, as the client closed what it reads, ends the process too,
 and on every system, with code 0 once the client's said shutdown; so does a length no message has,
 past 1 GiB, and a message's memory grows as its bytes come. Checks and requests run on threads with
 64 MiB for the compiler's recursion (`stack_thread_t`), as the executables' main threads have on

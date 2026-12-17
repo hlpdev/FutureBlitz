@@ -442,6 +442,48 @@ TEST_CASE("std's files are checked quickly, with only what they import", "[lsp][
     CHECK(rechecked < 3 * checked + std::chrono::seconds(1));
 }
 
+TEST_CASE("a file's tests keep where they are, not the check that found them", "[lsp]") {
+    // A test file checked on its own, as each one a git checkout changes is, has a compilation
+    // of its own, of much of its program: what's kept of its tests for the Testing panel kept
+    // that alive, one for each test file, until fb-lsp had 89 GB on scpcb-x.
+    const fb::lsp::test::folder_t folder({
+        { "project.toml", "[project]\nname = \"kept\"\nversion = \"0.1.0\"\n" },
+        { "main.fb", "Import std.core\nPrint(1)\n" },
+        {
+            "tests/ones_test.fb",
+            "Import std.test\n"
+            "/// One is one.\n"
+            "@Test\n"
+            "Function Ones()\n"
+            "    Expect(1 == 1)\n"
+            "End Function\n",
+        },
+    });
+    fb::lsp::workspace_t::options_t options;
+    options.delay = std::chrono::milliseconds(0);
+    fb::lsp::workspace_t workspace([](const fb::lsp::published_t&) {}, options);
+    workspace.add_folders({ folder.root() });
+    workspace.settle();
+    const std::filesystem::path tests = folder.path("tests/ones_test.fb");
+    std::weak_ptr<const fb::compilation_t> found;
+    {
+        const std::optional<fb::lsp::checked_t> checked =
+            workspace.checked(tests, std::chrono::steady_clock::now() + std::chrono::minutes(1));
+        REQUIRE(checked);
+        found = checked ? checked->compilation : nullptr;
+    }
+
+    workspace.settle();
+    CHECK(found.expired());
+    // And the Testing panel still has where the test is.
+    const std::vector<fb::lsp::tests_found_t> all = workspace.tests();
+    REQUIRE(all.size() == 1);
+    REQUIRE(all[0].tests.size() == 1);
+    CHECK(all[0].tests[0].name == "kept.tests.ones_test.Ones");
+    CHECK(all[0].tests[0].label == "Ones");
+    CHECK(all[0].source->slice(all[0].tests[0].span).starts_with("@Test"));
+}
+
 TEST_CASE("a check that throws is a check with no result, and the next one's fine", "[lsp]") {
     const fb::lsp::test::folder_t folder({});
     const std::filesystem::path path = folder.path("throws.fb");
