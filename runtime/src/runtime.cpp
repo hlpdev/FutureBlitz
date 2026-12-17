@@ -31,12 +31,15 @@
 #include <io.h>
 #include <malloc.h>
 #include <windows.h>
+// After windows.h, which it needs.
+#include <shellapi.h>
 #else
 #include <csignal>
 #include <dlfcn.h>
 #include <signal.h>
 #include <unistd.h>
 #ifdef __APPLE__
+#include <crt_externs.h>
 #include <mach-o/dyld.h>
 #endif
 #endif
@@ -209,6 +212,56 @@ std::array<std::atomic<void (*)()>, 8>& restorers() {
 }
 
 } // namespace
+
+std::vector<std::string> fb::runtime::program_arguments() {
+    std::vector<std::string> arguments;
+#ifdef _WIN32
+    // The command line, split as programs on Windows split theirs, and as libuv quotes a child's.
+    int count = 0;
+    LPWSTR* words = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (words == nullptr) {
+        return arguments;
+    }
+
+    for (int i = 1; i < count; ++i) {
+        const int size =
+            WideCharToMultiByte(CP_UTF8, 0, words[i], -1, nullptr, 0, nullptr, nullptr);
+        std::string word(static_cast<std::size_t>(std::max(size, 1)) - 1, '\0');
+        WideCharToMultiByte(CP_UTF8, 0, words[i], -1, word.data(), size, nullptr, nullptr);
+        arguments.push_back(std::move(word));
+    }
+
+    LocalFree(static_cast<HLOCAL>(words));
+#elifdef __APPLE__
+    const int count = *_NSGetArgc();
+    char** words = *_NSGetArgv();
+    for (int i = 1; i < count; ++i) {
+        arguments.emplace_back(words[i]);
+    }
+#else
+    // Linux keeps the arguments, each ending in a NUL, in /proc.
+    std::FILE* file = std::fopen("/proc/self/cmdline", "rb");
+    if (file == nullptr) {
+        return arguments;
+    }
+
+    std::string text;
+    std::array<char, 4096> chunk{};
+    std::size_t count = 0;
+    while ((count = std::fread(chunk.data(), 1, chunk.size(), file)) > 0) {
+        text.append(chunk.data(), count);
+    }
+
+    std::fclose(file);
+    std::size_t start = text.find('\0');
+    while (start != std::string::npos && start + 1 < text.size()) {
+        const std::size_t end = text.find('\0', start + 1);
+        arguments.emplace_back(std::string_view(text).substr(start + 1, end - start - 1));
+        start = end;
+    }
+#endif
+    return arguments;
+}
 
 std::optional<std::string> fb::runtime::environment(const char* name) {
 #ifdef _WIN32

@@ -24,6 +24,7 @@
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <condition_variable>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
@@ -36,6 +37,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <numeric>
 #include <optional>
 #include <ranges>
@@ -44,6 +46,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -949,22 +952,75 @@ void set_environment(const char* name, const std::filesystem::path& value) {
 #endif
 }
 
-/// "test game.shapes.Area ... ok" for each of `ended`, by their indexes.
+/// "ok", "FAILED", or "skipped" and why, as a test's line says how it did.
+std::string verdict_of(const style_t& style, const test_result_t& result) {
+    if (result.failed) {
+        return style.paint("FAILED", tone_t::ERROR);
+    }
+
+    if (result.skipped) {
+        return style.paint("skipped", tone_t::NOTE) +
+               (result.reason.empty() ? "" : std::format(": {}", result.reason));
+    }
+
+    return style.paint("ok", tone_t::SUCCESS);
+}
+
+/// "test game.shapes.Area ... ok" for each of `ended`, by their indexes, but one whose line
+/// already said so, as it ended, while its run went on: `said` is what each test's line said, ""
+/// for none yet. A debug build checks a test's leaks only as its run ends, and runs the tests that
+/// finished in a run that ended early again, so a line that said otherwise is followed by one
+/// that says how it did after all.
 void print_results(const console_t& console, const std::vector<test_case_t>& tests,
-                   const std::vector<test_result_t>& results,
-                   const std::vector<std::size_t>& ended) {
-    const style_t& style = console.out();
+                   const std::vector<test_result_t>& results, const std::vector<std::size_t>& ended,
+                   std::vector<std::string>& said) {
     for (const std::size_t index : ended) {
-        const test_result_t& result = results[index];
-        std::string shown = style.paint("ok", tone_t::SUCCESS);
-        if (result.failed) {
-            shown = style.paint("FAILED", tone_t::ERROR);
-        } else if (result.skipped) {
-            shown = style.paint("skipped", tone_t::NOTE) +
-                    (result.reason.empty() ? "" : std::format(": {}", result.reason));
+        std::string shown = verdict_of(console.out(), results[index]);
+        if (said[index] == shown) {
+            continue;
         }
 
         console_t::print(std::format("test {} ... {}\n", tests[index].name, shown));
+        said[index] = std::move(shown);
+    }
+}
+
+/// Prints, while a run goes on, the line of each test of `planned` that the report at `report`
+/// says has ended since, as it says it did then, so a run that's slow and one that's stuck look
+/// different, wherever fb test's output goes. `said` is what each test's line said.
+void print_ended(const console_t& console, const std::vector<test_case_t>& tests,
+                 const std::filesystem::path& report, const std::vector<std::size_t>& planned,
+                 std::vector<std::string>& said) {
+    std::map<std::size_t, test_result_t> found;
+    std::vector<std::size_t> ended;
+    for (const report_record_t& record : read_report(report)) {
+        if (!record.test || *record.test >= tests.size() ||
+            !std::ranges::contains(planned, *record.test)) {
+            continue;
+        }
+
+        test_result_t& result = found[*record.test];
+        if (record.kind == "skip") {
+            result.skipped = true;
+            result.reason = record.text;
+        } else if (record.kind == "fail" || record.kind == "leak" || record.kind == "panic") {
+            result.failed = true;
+        }
+
+        if ((record.kind == "end" || record.kind == "panic") && said[*record.test].empty()) {
+            ended.push_back(*record.test);
+        }
+    }
+
+    for (const std::size_t index : ended) {
+        std::string shown = verdict_of(console.out(), found[index]);
+        console_t::print(std::format("test {} ... {}\n", tests[index].name, shown));
+        said[index] = std::move(shown);
+    }
+
+    // Now, though stdout is a file or a pipe, which C buffers until it's full.
+    if (!ended.empty()) {
+        std::fflush(stdout);
     }
 }
 
@@ -1008,6 +1064,7 @@ runs_t run_tests(const console_t& console, const std::filesystem::path& program,
     std::vector<std::size_t> remaining(tests.size());
     // NOLINTNEXTLINE(modernize-use-ranges): Apple's libc++ has no std::ranges::iota.
     std::iota(remaining.begin(), remaining.end(), std::size_t{ 0 });
+    std::vector<std::string> said(tests.size());
     bool serial = false;
     while (!remaining.empty()) {
         std::string planned = serial ? "serial\n" : "parallel\n";
@@ -1018,7 +1075,29 @@ runs_t run_tests(const console_t& console, const std::filesystem::path& program,
         std::ofstream(plan, std::ios::binary) << planned;
         std::error_code ignored;
         std::filesystem::remove(report, ignored);
-        const std::expected<int, std::string> ran = run_program(program, {});
+        // Each test's line as it ends, from the report the run writes and flushes as it goes,
+        // while it runs on a thread of its own.
+        std::mutex mutex;
+        std::condition_variable over;
+        std::optional<std::expected<int, std::string>> exited;
+        std::thread running([&] {
+            std::expected<int, std::string> outcome = run_program(program, {});
+            const std::scoped_lock lock(mutex);
+            exited = std::move(outcome);
+            over.notify_all();
+        });
+        for (bool done = false; !done;) {
+            {
+                std::unique_lock lock(mutex);
+                done = over.wait_for(lock, std::chrono::milliseconds(250),
+                                     [&] { return exited.has_value(); });
+            }
+
+            print_ended(console, tests, report, remaining, said);
+        }
+
+        running.join();
+        const std::expected<int, std::string> ran = std::move(*exited);
         if (!ran) {
             console.error(ran.error());
             for (const std::size_t index : remaining) {
@@ -1115,7 +1194,7 @@ runs_t run_tests(const console_t& console, const std::filesystem::path& program,
             }
         }
 
-        print_results(console, tests, results, ended);
+        print_results(console, tests, results, ended, said);
         // A run that ends with no test going ended outside them, as a panic in a Global's Destroy
         // does, so the run failed. One that ends before any test does can't be helped by another.
         if (!finished && !panicked && going.empty()) {
@@ -1130,7 +1209,7 @@ runs_t run_tests(const console_t& console, const std::filesystem::path& program,
                     };
                 }
 
-                print_results(console, tests, results, next);
+                print_results(console, tests, results, next, said);
                 return runs;
             }
 

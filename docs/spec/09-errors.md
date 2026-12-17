@@ -221,6 +221,15 @@ End Function
   panic outside the tests, as in a Global's initializer or Destroy, and a leak no test made, fail
   the run, as a failed test does. Ctrl+C stops `fb test`, which then exits as the tests' program
   did.
+- `fb test` says how each test did as it ends, in the order they end, to a terminal, a pipe, or a
+  file alike, so a run that's slow and one that's stuck look different. A debug build checks a
+  test's leaks only as its program ends, and runs again those that finished in a run that ended
+  early, so a test whose result changes after its line has another line, with how it did after
+  all.
+- The tests' executable that `fb test -o` builds runs them all when it runs alone, as under a
+  debugger, or those its own `--exact <name>` and `--filter <name>` arguments pick, as fb test's
+  do, and `--help` says so; any other argument is an error, exit code 2, rather than a run of
+  every test.
 - What a test prints, with Print, Write, PrintError, or WriteError, in its own code or in work it
   starts, is the test's: `fb test` shows it with the test's failure, after `output:`, and doesn't
   show a passing test's unless `--show-output` asks, so the results aren't mixed with what tests

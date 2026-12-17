@@ -1373,51 +1373,9 @@ fb_string_t* fb_os_error_text(const std::int64_t error) {
 }
 
 void fb_os_process_arguments(fb_array_t* into) {
-#ifdef _WIN32
-    // The command line, split as programs on Windows split theirs, and as libuv quotes a child's.
-    int count = 0;
-    LPWSTR* words = CommandLineToArgvW(GetCommandLineW(), &count);
-    if (words == nullptr) {
-        return;
-    }
-
-    for (int i = 1; i < count; ++i) {
-        const int size =
-            WideCharToMultiByte(CP_UTF8, 0, words[i], -1, nullptr, 0, nullptr, nullptr);
-        std::string word(static_cast<std::size_t>(std::max(size, 1)) - 1, '\0');
-        WideCharToMultiByte(CP_UTF8, 0, words[i], -1, word.data(), size, nullptr, nullptr);
+    for (const std::string& word : fb::runtime::program_arguments()) {
         add_string(into, word);
     }
-
-    LocalFree(static_cast<HLOCAL>(words));
-#elifdef __APPLE__
-    const int count = *_NSGetArgc();
-    char** words = *_NSGetArgv();
-    for (int i = 1; i < count; ++i) {
-        add_string(into, words[i]);
-    }
-#else
-    // Linux keeps the arguments, each ending in a NUL, in /proc.
-    std::FILE* file = std::fopen("/proc/self/cmdline", "rb");
-    if (file == nullptr) {
-        return;
-    }
-
-    std::string text;
-    std::array<char, 4096> chunk{};
-    std::size_t count = 0;
-    while ((count = std::fread(chunk.data(), 1, chunk.size(), file)) > 0) {
-        text.append(chunk.data(), count);
-    }
-
-    std::fclose(file);
-    std::size_t start = text.find('\0');
-    while (start != std::string::npos && start + 1 < text.size()) {
-        const std::size_t end = text.find('\0', start + 1);
-        add_string(into, std::string_view(text).substr(start + 1, end - start - 1));
-        start = end;
-    }
-#endif
 }
 
 std::int64_t fb_os_signal_watch(const std::int32_t signal) {
