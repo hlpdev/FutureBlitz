@@ -407,10 +407,7 @@ Public Class Map<K: Hashable, V> Implements Iterable<(K, V)>, Cloneable, Default
         If sized.0 == Buckets.Count Then Return
         Shift = sized.1
         Buckets.Clear()
-        Buckets.Reserve(sized.0)
-        For i = 0 Until sized.0
-            Buckets.Add(-1)
-        End For
+        Buckets.Resize(sized.0, -1)
 
         For i = 0 Until Entries.Count
             Local bucket = BucketOf(Entries[i].Hash)
