@@ -3986,10 +3986,14 @@ TEST_CASE("SortUnstable sorts in place, making no array", "[mir]") {
                                        "items.SortUnstable()");
     INFO(mir);
     // Each of the sort's functions, up to the blank line after it.
-    for (const std::string_view name :
-         { "collections.array.Int32[].SortUnstable(", "collections.array.Introsort<",
-           "collections.array.HeapSort<", "collections.array.SiftDown<",
-           "collections.array.SwapAt<", "core.iterator.InsertionSort<" }) {
+    for (const std::string_view name : {
+             "collections.array.Int32[].SortUnstable(",
+             "collections.array.Introsort<",
+             "collections.array.HeapSort<",
+             "collections.array.SiftDown<",
+             "collections.array.SwapAt<",
+             "core.iterator.InsertionSort<",
+         }) {
         CAPTURE(name);
         const std::size_t start = mir.find(std::format("function std.{}", name));
         REQUIRE(start != std::string::npos);
