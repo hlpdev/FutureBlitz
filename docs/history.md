@@ -29,6 +29,14 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   Tests: a MIR test of a String's and an Int's "{x}", which were `join(_0)` and `join(_4)`, three
   MIR tests that had the join, and program `string_interpolate_one`, of texts that outlive what
   they came from.
+- **ToUpper, ToLower, and CaseFold**: the runtime's `fb_unicode_to_upper` and
+  `fb_unicode_case_fold` made a vector of what each character folds to, a block of the heap for
+  each, and all three went through a vector of code points. What a character folds to is an array
+  of 4 on the stack now, the result is written as UTF-8 as it goes, and text that's all ASCII is
+  changed byte by byte: ToUpper of 8 MB of ASCII went from 495 ms to 11 ms. Test: a runtime test
+  that each makes 4 blocks or fewer for 1000 copies of an ASCII text and of "straße ﬁ ΣΣ ", where
+  ToUpper and CaseFold made 5016 and 12018; the test binary's operator new, which counts them,
+  moved from image_tests.cpp to heap.cpp.
 
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 

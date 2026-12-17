@@ -226,6 +226,8 @@ target_compile_definitions(fb_runtime_tests PRIVATE FB_TEST_TERM_PROBE="$<TARGET
 if(UNIX AND NOT APPLE)
   target_link_libraries(fb_runtime_tests PRIVATE util)
 endif()
+# std.text's case changes, over utf8proc, which the heap tests count the blocks of.
+target_link_libraries(fb_runtime_tests PRIVATE fb_runtime_unicode)
 # image_text's fonts, which std.image's font tests break.
 target_compile_definitions(fb_runtime_tests PRIVATE
   FB_TEST_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/programs/image_text")
