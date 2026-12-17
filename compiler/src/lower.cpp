@@ -7206,6 +7206,13 @@ private:
             }
         }
 
+        // One part is the text itself: a String made for it is handed over, and one read from
+        // somewhere is shared, since a String doesn't change, rather than copied again.
+        if (parts.size() == 1) {
+            take(parts[0]);
+            return temporary(use_t{ .value = parts[0] }, type_id_t::STRING, true);
+        }
+
         return runtime_call(runtime_function_t::JOIN, std::move(parts), type_id_t::STRING, true);
     }
 

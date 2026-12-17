@@ -18,9 +18,17 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   inserted into 10 left a Capacity of 160 before, from doubling, and leave 110.
 - **An array's Join** joined its parts' texts in pairs, then pairs of those, which copied the text
   once for each halving, about 17 times for 128K parts. It joins them with the runtime's
-  `fb_text_join`, as String.Join does, copying each once: an Int[]'s Join of 1M Ints went from 340 ms to
-  158 ms. Test: a codegen test that array.fb's Joined calls `fb_text_join` once and
+  `fb_text_join`, as String.Join does, copying each once: an Int[]'s Join of 1M Ints went from
+  340 ms to 158 ms. Test: a codegen test that array.fb's Joined calls `fb_text_join` once and
   `fb_string_concat` never, where it called `fb_string_concat` twice.
+- **"{x}" of one value** was a join of one part, which copied the text: a String's into a new one,
+  and an Int's after `to_text` had made it, so a Join's "{element}" made two Strings for each. Its
+  result is now the text itself: one made for it is handed over, and a String read from somewhere
+  is shared with a reference of its own. With the Join above, JsonWriter.ToString, an array Join of
+  its parts, went from 500 ms to 58 ms for 1M Ints, and Json.Write of them from 748 ms to 184 ms.
+  Tests: a MIR test of a String's and an Int's "{x}", which were `join(_0)` and `join(_4)`, three
+  MIR tests that had the join, and program `string_interpolate_one`, of texts that outlive what
+  they came from.
 
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 

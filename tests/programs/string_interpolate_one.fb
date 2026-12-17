@@ -1,0 +1,29 @@
+// "{x}" of one value is that value's text: a String is shared with what it was read from, with a
+// reference of its own, and a text made for it is the result, not copied again. Each outlives
+// what it came from, and none is left over at the end.
+Import std.core
+Import std.collections
+
+Local words = ["alpha", "beta"]
+Local copies: String[] = []
+For word In words
+    copies.Add("{word}")
+End For
+words.Clear()
+Print(copies)
+
+Class Holder
+    Field Name: String = ""
+End Class
+
+Local holder = Holder()
+holder.Name = "held " + "{words.Count}"
+Local name = "{holder.Name}"
+holder.Name = "changed"
+Print(name, holder.Name, "{name}" == name)
+
+Local numbers: String[] = []
+For i = 1 To 3
+    numbers.Add("{i * 10}")
+End For
+Print(numbers, "{numbers[1]}{numbers[2]}")
