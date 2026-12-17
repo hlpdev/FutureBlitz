@@ -61,6 +61,15 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   walk: Value.Add of 1M numbers went from 257 ms to 54 ms, and Json's Read of 1M Ints from 575 ms
   to 163 ms. Test: program `leak_value_add_scalars`, whose leak report counted 3 Walks left with
   three added values.
+- **Letting go of an object** read the runtime's `thread_local` letting-go state 4 times, and
+  MinGW's `thread_local` is emutls: each read calls `__emutls_get_address` and winpthreads'
+  `pthread_getspecific`, which takes a spin lock. That was most of making an object and letting
+  it go on Windows. Each thread's state is now found in a TLS slot of Windows' own, in the
+  thread's TEB, from its first read on; the `thread_local` still owns it. Making and letting go
+  of 10M objects went from 720 ms to 377 ms, and Json's Read of 1M Ints from 260 ms to 183 ms.
+  Test: object_tls_tests.cpp, whose binary is linked on MinGW with
+  `--wrap=__emutls_get_address`, counts no emutls reads for 2000 objects made and let go, where
+  there were 8000.
 
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 

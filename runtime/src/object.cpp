@@ -19,6 +19,17 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winternl.h>
+#endif
+
 // Objects of Classes: allocating them, counting their owners, destroying them, and the leak
 // report, which debug builds extend with the cycles that kept objects alive.
 
@@ -73,15 +84,66 @@ void forget(const fb_object_t* object) {
 /// whose last owner let go meanwhile, which wait for it to finish, so a long chain of objects
 /// goes one at a time rather than through a call for each.
 struct letting_go_t {
+    letting_go_t() = default;
+    letting_go_t(const letting_go_t&) = delete;
+    letting_go_t& operator=(const letting_go_t&) = delete;
+    letting_go_t(letting_go_t&&) = delete;
+    letting_go_t& operator=(letting_go_t&&) = delete;
+    ~letting_go_t();
+
     bool releasing = false;
     std::vector<fb_object_t*> waiting;
 };
 
 thread_local letting_go_t t_letting_go;
 
+#ifdef _WIN32
+/// MinGW's thread_local is emutls: each read calls __emutls_get_address, and it winpthreads'
+/// pthread_getspecific, which takes a spin lock, and an object's end read t_letting_go 4 times,
+/// most of what making one and letting it go cost. So each thread's is found in a TLS slot of
+/// Windows' own, in the thread's TEB, from its first read on; the thread_local still says how long
+/// it lives. TlsAlloc's first 64 slots are in the TEB itself, and past them it's read as before.
+DWORD letting_go_slot() {
+    static const DWORD slot = TlsAlloc();
+    return slot;
+}
+
+/// What the slot holds once the thread's t_letting_go is gone, which is read as before from then:
+/// its address.
+char letting_go_gone = 0;
+
+letting_go_t::~letting_go_t() {
+    if (letting_go_slot() < 64) {
+        TlsSetValue(letting_go_slot(), &letting_go_gone);
+    }
+}
+
+letting_go_t& letting_go() {
+    const DWORD slot = letting_go_slot();
+    if (slot >= 64) {
+        return t_letting_go;
+    }
+
+    void* const found = NtCurrentTeb()->TlsSlots[slot];
+    if (found == nullptr) {
+        letting_go_t& state = t_letting_go;
+        TlsSetValue(slot, &state);
+        return state;
+    }
+
+    return found == &letting_go_gone ? t_letting_go : *static_cast<letting_go_t*>(found);
+}
+#else
+letting_go_t::~letting_go_t() = default;
+
+letting_go_t& letting_go() {
+    return t_letting_go;
+}
+#endif
+
 /// Releases an object's fields, and any object that loses its last owner by it waits.
 void release_fields(fb_object_t* object) {
-    letting_go_t& state = t_letting_go;
+    letting_go_t& state = letting_go();
     const bool releasing = std::exchange(state.releasing, true);
     object->type->release(object);
     state.releasing = releasing;
@@ -185,7 +247,7 @@ void end(fb_object_t* object, const bool discard) {
 /// go of it, and before what was waiting already, so Destroy()s run in the order calls of their
 /// own would run them.
 void let_go(fb_object_t* object, const bool discard) {
-    letting_go_t& state = t_letting_go;
+    letting_go_t& state = letting_go();
     if (state.releasing) {
         // A Shared Class's object holds one already.
         if (!is_shared(object)) {
@@ -529,7 +591,7 @@ void* const* find_implementation(const fb_object_t* object, const fb_interface_t
 } // namespace
 
 void fb::runtime::ready_letting_go() {
-    static_cast<void>(t_letting_go.releasing);
+    static_cast<void>(letting_go().releasing);
 }
 
 const char* fb::runtime::shown_class_name(const fb_class_t* type,
