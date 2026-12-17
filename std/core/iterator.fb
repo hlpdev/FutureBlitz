@@ -449,9 +449,7 @@ Package Interface Order<T>
 End Interface
 
 /// Comparable values' own order, smallest first.
-Package Struct NaturalOrder<T> Implements Order<T>
-    Where T: Comparable
-
+Package Struct NaturalOrder<T: Comparable> Implements Order<T>
     Method Before(a: T, b: T): Bool => a < b
 End Struct
 
@@ -468,8 +466,7 @@ Package Struct FuncOrder<T> Implements Order<T>
 End Struct
 
 /// Pairs of a key and a value by their keys, the largest first when Descending says.
-Package Struct KeyOrder<K, T> Implements Order<(K, T)>
-    Where K: Comparable
+Package Struct KeyOrder<K: Comparable, T> Implements Order<(K, T)>
     Field Descending: Bool
 
     New(descending: Bool)
@@ -483,7 +480,8 @@ End Struct
 /// values keep their order. A short range is sorted in place by inserting each value, which
 /// keeps them too.
 @PanicsAtCaller
-Package Function MergeSort<T, O: Order<T>>(from: T[], to: T[], start: Int, finish: Int, order: O)
+Package Function MergeSort<T, O>(from: T[], to: T[], start: Int, finish: Int, order: O)
+    Where O: Order<T>
     If finish - start <= 16
         InsertionSort(to, start, finish, order)
         Return
@@ -508,7 +506,8 @@ End Function
 /// Sorts items between start and finish by order, moving each value back past those it comes
 /// before. Equal values keep their order.
 @PanicsAtCaller
-Package Function InsertionSort<T, O: Order<T>>(items: T[], start: Int, finish: Int, order: O)
+Package Function InsertionSort<T, O>(items: T[], start: Int, finish: Int, order: O)
+    Where O: Order<T>
     For i = start + 1 Until finish
         Local value = items[i]
         Local at = i

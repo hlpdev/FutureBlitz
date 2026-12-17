@@ -532,8 +532,8 @@ End Function
 /// first, middle, and last, with an insertion sort for a short range, and a heap sort for one
 /// past depth splits, so a range that splits badly again and again still takes n log n.
 @PanicsAtCaller
-Package Function Introsort<T, O: Order<T>>(items: T[], start: Int, finish: Int, depth: Int,
-                                           order: O)
+Package Function Introsort<T, O>(items: T[], start: Int, finish: Int, depth: Int, order: O)
+    Where O: Order<T>
     Local low = start
     Local high = finish
     Local left = depth
@@ -585,7 +585,8 @@ End Function
 /// Sorts items between start and finish by order: a heap of them, each after its two children,
 /// whose first, the last by order, goes to the end, again and again.
 @PanicsAtCaller
-Package Function HeapSort<T, O: Order<T>>(items: T[], start: Int, finish: Int, order: O)
+Package Function HeapSort<T, O>(items: T[], start: Int, finish: Int, order: O)
+    Where O: Order<T>
     Local count = finish - start
     For at = count / 2 - 1 To 0 Step -1
         SiftDown(items, start, at, count, order)
@@ -599,7 +600,8 @@ End Function
 /// Moves the value at index at, of the heap of count values from start, down past its children
 /// while one comes after it by order.
 @PanicsAtCaller
-Package Function SiftDown<T, O: Order<T>>(items: T[], start: Int, at: Int, count: Int, order: O)
+Package Function SiftDown<T, O>(items: T[], start: Int, at: Int, count: Int, order: O)
+    Where O: Order<T>
     Local here = at
     Loop
         Local left = HeapChild(here, count)
