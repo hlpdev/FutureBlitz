@@ -46,6 +46,15 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   `fb_array_push` none of the times they did once, and program `buffer_bulk_copies`, where
   ReadAll's and ReadBytes' 10000 bytes had a Capacity of 16384 from adding one at a time and have
   10000.
+- **Base64 and hex** were std code that added a byte at a time, and Base64's Decode found each
+  character with an IndexOf in its alphabet, and Hex's Decode went through the text's Chars. Each
+  is one call to the runtime now, `fb_text_base64_encode` and `_decode` and `fb_text_hex_encode`
+  and `_decode`, with the same rules: at 8 MB, Base64's Encode went from 45.6 ms to 12.4 ms, its
+  Encode and Decode from 385 ms to 18.7 ms, Hex's Encode from 143 ms to 13.3 ms, and both from
+  286 ms to 36.0 ms. Base32 stays as it was. Tests: a codegen test that each of the four calls
+  its runtime function once and `fb_array_push` never, and program `encoding_bulk`, where Decode's
+  300 bytes had a Capacity of 512 and have 300, and what isn't Base64 or hex gives Null at its
+  start and its end.
 
 Extracting archives with modes and links, for fbengine_tools' Slang (2026-12-17).
 
