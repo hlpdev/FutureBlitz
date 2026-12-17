@@ -334,6 +334,8 @@ struct entry_t {
     std::int64_t size;
     std::int32_t kind;
     std::string target;
+    /// Whether it's a hard link, whose target is another entry's name, not a symbolic one's path.
+    bool hard;
     /// When it was last changed, and its Unix permissions, or -1 when the tar doesn't say.
     std::optional<moment_t> modified;
     std::int32_t mode;
@@ -504,6 +506,7 @@ std::int32_t open(reader_t& reader) {
             .size = kind == KIND_FOLDER ? 0 : whole,
             .kind = kind,
             .target = kind == KIND_LINK ? fb::compress::utf8_or_replaced(target) : "",
+            .hard = type == '1',
             .modified = modified,
             .mode =
                 mode ? static_cast<std::int32_t>(static_cast<std::uint64_t>(*mode) & 07777U) : -1,
@@ -643,6 +646,10 @@ std::int32_t fb_tar_reader_kind(const void* reader, const std::int64_t index) {
 
 fb_string_t* fb_tar_reader_target(const void* reader, const std::int64_t index) {
     return fb::compress::string_of(entry_of(reader, index).target);
+}
+
+std::int32_t fb_tar_reader_hard(const void* reader, const std::int64_t index) {
+    return entry_of(reader, index).hard ? 1 : 0;
 }
 
 std::int64_t fb_tar_reader_seconds(const void* reader, const std::int64_t index) {

@@ -156,6 +156,7 @@ So far, std/ holds:
 | std/compress/archive.fb | `ArchiveEntry` and `ArchiveEntryKind` |
 | std/compress/zip.fb | `Zip`, `ZipReader`, `ZipWriter`, and `ZipMethod`, over minizip-ng through `fb_zip_` |
 | std/compress/tar.fb | `Tar`, `TarReader`, and `TarWriter`, through `fb_tar_` |
+| std/compress/extract.fb | `TarReader`'s and `ZipReader`'s `ExtractTo`, which extract into a folder with modes and links, through std.io |
 | std/compress/vfs.fb | `ZipSource`, a zip as std.io's `VfsSource`, and Vfs's `MountZip` |
 | std/compress/seven_zip.fb | `SevenZip` and `SevenZipReader`, over liblzma through `fb_xz_7z_` |
 | std/debug/debugger.fb | `Breakpoint` and `IsDebuggerAttached`, through the runtime's `fb_debug_` functions |
@@ -778,10 +779,15 @@ std/io/.
   delete, as std's do, can be open, while one that doesn't, as Python's open() makes, makes it
   fail as BUSY), `Exists` (a file, not a folder), `Size`, `Metadata` (its `Kind`, `Size`,
   `Modified` and `Accessed` Timestamps, its `Created` Timestamp, which is Null where the OS
-  doesn't say, and `IsReadOnly`; through links unless asked), `Copy` and `Move` (which replace a
-  file there, and copy a file to another disk; a folder moves only where nothing is, and neither
-  puts a file over a folder), `Delete` (gives whether there was one), and
-  `SetReadOnly`; each with an Async twin, which libuv's thread pool does from the I/O thread's
+  doesn't say, `IsReadOnly`, and `Mode`, its Unix permissions; through links unless asked),
+  `Copy` and `Move` (which replace a file there, and copy a file to another disk; a folder moves
+  only where nothing is, and neither puts a file over a folder), `Delete` (gives whether there was
+  one), `SetReadOnly`, `SetMode(path, mode)` (Unix permissions from 0 to `0o7777`, which panics
+  past them; Windows has none, so there it only checks the path), `CreateLink(path, target)` (a
+  symbolic link, its target from the link's folder unless it starts at a root, which Windows makes
+  only in Developer Mode or for an administrator, and otherwise refuses with a PERMISSION_DENIED
+  that says so), and `ReadLink(path)` (a link's target, with '/' between folders); each with an
+  Async twin, which libuv's thread pool does from the I/O thread's
   loop, whose Await resumes on the main thread. Text reads as UTF-8, with U+FFFD for a byte that
   doesn't start well-formed UTF-8, and stays as it was, its line breaks and a byte order mark
   too. Reading lines splits them on `\n` and `\r\n`, and writing them puts `\n` after each on
@@ -1341,6 +1347,17 @@ std.io's bytes through a codec. `Import std.compress` brings in all of std/compr
   a UInt8[] holds, about 2 GB. Names are UTF-8: a zip's that don't say so, and aren't, are read as
   code page 437, and each byte of a tar's that isn't is U+FFFD. Every entry is checked against its
   CRC-32 where the archive has one.
+- Extracting: a `TarReader`'s and a `ZipReader`'s `ExtractTo(folder)` (std/compress/extract.fb) make
+  the folder, its folders, its files, each with its mode but the setuid, setgid, and sticky bits,
+  then its symbolic links, and a tar's hard link as a copy of its file; the last entry of a name is
+  the one extracted, and a file or link already there is replaced; folders' modes are set last, so a
+  folder already there, one no one may write too, has what's in it replaced. Windows has no modes,
+  so it leaves them, and a link it won't make is an IOError of PERMISSION_DENIED. Every path is
+  checked before anything is written, and one that starts at a root or a drive, has a "..", or goes
+  through one of the archive's links or a link already in the folder, a link whose target starts at
+  a root, leaves the folder, or goes through another link, and a hard link to no earlier file are
+  refused with an IOError of INVALID_PATH that names the entry. Names are compared without case for
+  links, as a folder on Windows or macOS may compare them.
 - Zip, over minizip-ng: Zip64 where sizes need it, and no encryption; what a ZipWriter makes was
   made by Unix, with modes 644 and 755, and last changed on 1980-01-01, unless it's told otherwise,
   so every program and OS makes the same bytes. An entry's time is its extra fields', NTFS's,

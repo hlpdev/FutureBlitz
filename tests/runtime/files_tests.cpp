@@ -168,6 +168,15 @@ TEST_CASE("a recursive FileWatcher past inotify's watches says which setting say
           "inotify watches as many as fs.inotify.max_user_watches lets it");
 }
 
+TEST_CASE("a symbolic link Windows won't make is PERMISSION_DENIED, and says why", "[runtime]") {
+    CHECK(fb_io_error_kind(fb::runtime::no_symlinks) == 2);
+    CHECK(take(fb_io_error_message(fb::runtime::no_symlinks)) ==
+          "Windows makes symbolic links only in Developer Mode or for an administrator");
+    // Its code is its own, not one of the FileWatcher's.
+    CHECK(fb::runtime::no_symlinks != fb::runtime::too_many_watches);
+    CHECK(fb::runtime::no_symlinks != fb::runtime::no_watches_left);
+}
+
 #ifdef _WIN32
 TEST_CASE("a path Windows' calls take only with their prefix goes to them so, however it's spelled",
           "[runtime]") {

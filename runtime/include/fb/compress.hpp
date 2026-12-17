@@ -120,6 +120,8 @@ fb_string_t* fb_tar_reader_name(const void* reader, std::int64_t index);
 std::int64_t fb_tar_reader_size(const void* reader, std::int64_t index);
 std::int32_t fb_tar_reader_kind(const void* reader, std::int64_t index);
 fb_string_t* fb_tar_reader_target(const void* reader, std::int64_t index);
+/// 1 when the entry at `index` is a hard link, whose target is an earlier entry's name, or 0.
+std::int32_t fb_tar_reader_hard(const void* reader, std::int64_t index);
 std::int64_t fb_tar_reader_seconds(const void* reader, std::int64_t index);
 std::int32_t fb_tar_reader_nanos(const void* reader, std::int64_t index);
 std::int32_t fb_tar_reader_mode(const void* reader, std::int64_t index);
