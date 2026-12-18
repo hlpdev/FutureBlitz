@@ -3,7 +3,9 @@
 What each milestone and step added, by name, and each review's fixes, as CLAUDE.md kept
 them while each was built. Newest first.
 
-## After 1.5.3
+## 1.5.4
+
+Archive extraction and file permissions in std, bulk and per-element speedups, and the range-for check (2026-12-18).
 
 Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (2026-12-17).
 
