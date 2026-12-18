@@ -420,10 +420,14 @@ def check_range_for(build: Path) -> None:
             places = set()
             for name, output in outputs:
                 text = output.stdout.decode(errors="replace").replace("\r", "")
-                # A file clang can't read isn't checked.
-                if output.returncode != 0 or \
-                        re.search(r"^\S[^\n]*?:\d+:\d+: (fatal )?error: ", text, re.M):
-                    fail(f"clang-query couldn't read {Path(name).relative_to(ROOT).as_posix()}")
+                errors = re.findall(r"^\S[^\n]*?:\d+:\d+: (?:fatal )?error: [^\n]*", text, re.M)
+                # A file clang can't read isn't checked. What clang said is shown, as CI's log is
+                # all a failure there leaves; a crash has no error line, so its last lines are.
+                if output.returncode != 0 or errors:
+                    said = errors[:10] if errors else text.strip().splitlines()[-20:]
+                    fail(f"clang-query couldn't read {Path(name).relative_to(ROOT).as_posix()} "
+                         f"(exit code {output.returncode}):\n" +
+                         "\n".join(f"    {line}" for line in said))
                 for match in found.finditer(text):
                     place = Path(match.group(1)).resolve()
                     if place.is_relative_to(ROOT.resolve()):
