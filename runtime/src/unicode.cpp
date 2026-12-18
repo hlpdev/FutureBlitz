@@ -308,7 +308,10 @@ fb_string_t* fb_unicode_case_fold(const fb_string_t* text) {
     for (std::size_t i = 0; i < bytes.size();) {
         const decoded_t decoded = decode_utf8(bytes, i);
         i += decoded.length;
-        for (const std::int32_t part : folded(static_cast<std::int32_t>(decoded.point)).all()) {
+        // The fold is kept in a local: a range-based For keeps only its range's last temporary,
+        // the span, without C++23's P2718, which GCC 14 and Apple Clang don't have.
+        const fold_t parts = folded(static_cast<std::int32_t>(decoded.point));
+        for (const std::int32_t part : parts.all()) {
             fold += encode_utf8(static_cast<std::uint32_t>(part));
         }
     }
