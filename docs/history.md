@@ -50,6 +50,14 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   The list is a local now, and so is the PATH a Windows child is looked for on, which was safe but
   read the same way. Test: the step, which names driver.cpp:430 on the old code and passes on the
   new, on Windows, and on WSL's libstdc++ with clang-query-22.
+- **clang and libstdc++ 14's ranges::to**: the step's first run on Linux's CI failed on
+  sema.cpp, which clang 22 couldn't compile against GCC 14's headers: libstdc++ 14's
+  `std::ranges::to` pipe doesn't compile in clang, with or without the element type. Its one use,
+  a T? variable's own Methods by name, is a copy_if now. A file clang can't read prints clang's
+  errors under the step's failure, or its last lines when it crashed, since CI's log is all a
+  failure there leaves. Test: the step, with apt.llvm.org's clang-query 22.1.8 and Ubuntu 24.04's
+  libstdc++ 14.2, as CI has them, in WSL: it printed the two errors at sema.cpp:28732 on the old
+  code, and passes over all 138 files on the new.
 - **From a Buffer into an array**: a Buffer's ToArray, ReadAll's chunks, a BinaryReader's
   ReadBytes, and StringBuilder's Write added a value at a time, each a call and an index check.
   Buffer's Package `AddTo(items, count)` grows the array once with Resize and copies with

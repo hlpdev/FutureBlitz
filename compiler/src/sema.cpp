@@ -28726,11 +28726,13 @@ private:
                 if (const std::optional<symbol_id_t> variable = info(member->object).symbol;
                     variable && is_nullable(symbol(*variable).type) &&
                     non_null(symbol(*variable).type) == type) {
-                    return nullable_methods(symbol(*variable).type) |
-                           std::views::filter([&](const symbol_id_t id) {
-                               return symbol(id).name == member->member.text;
-                           }) |
-                           std::ranges::to<std::vector>();
+                    // Not std::ranges::to: clang can't compile libstdc++ 14's.
+                    std::vector<symbol_id_t> methods;
+                    std::ranges::copy_if(nullable_methods(symbol(*variable).type),
+                                         std::back_inserter(methods), [&](const symbol_id_t id) {
+                                             return symbol(id).name == member->member.text;
+                                         });
+                    return methods;
                 }
             }
 
