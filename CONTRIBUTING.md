@@ -46,8 +46,10 @@ ctest --test-dir build --output-on-failure
 ```
 
 runs every test: the compiler's, the runtime's, the CLI's, fb-lsp's, and the test programs in
-tests/programs/, each of which prints what its .out file says. `tools/verify.py` runs what CI does,
-and clang-format and clang-tidy on what changed:
+tests/programs/, each of which prints what its .out file says. `tools/verify.py` runs what CI does:
+clang-format and clang-tidy on what changed, and clang-query, which looks for a range-based `for`
+that reads through a temporary, which C++23 keeps alive but GCC 14 and Apple Clang don't. They come
+with LLVM, or from `$CLANG_FORMAT`, `$CLANG_TIDY`, and `$CLANG_QUERY`:
 
 ```sh
 python tools/verify.py --build build --quick

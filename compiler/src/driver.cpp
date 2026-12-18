@@ -426,8 +426,12 @@ std::vector<std::string> folder_files(const file_set_t& files, const std::string
     }
 
     for (const std::filesystem::path& listed : folders) {
+        // The list is kept here: without C++23's P2718, a range-based For over *disk::entries()
+        // lets go of the list, which nothing else may hold, before the loop reads it.
         std::error_code error;
-        for (const disk_entry_t& entry : *disk::entries(listed, error)) {
+        const std::shared_ptr<const std::vector<disk_entry_t>> entries =
+            disk::entries(listed, error);
+        for (const disk_entry_t& entry : *entries) {
             if (entry.file && entry.path.extension() == ".fb") {
                 found.push_back(prefix + to_utf8(entry.path.filename()));
             }

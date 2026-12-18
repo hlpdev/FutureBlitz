@@ -67,7 +67,8 @@ jobs:
           "FB_CONFIGURE=-DFB_LLVM_ROOT=C:/LLVM" >> $env:GITHUB_ENV
 
       # Linux: GCC 14 and LLVM 22 from apt.llvm.org, and patchelf, with which the install test
-      # has a release's shared libraries found beside it.
+      # has a release's shared libraries found beside it, and clang-query, which looks for
+      # range-based For loops over a temporary.
       - name: Install the toolchain (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -75,7 +76,8 @@ jobs:
           sudo apt-get install -y ninja-build g++-14 patchelf
           wget -q https://apt.llvm.org/llvm.sh
           sudo bash llvm.sh 22
-          sudo apt-get install -y llvm-22-dev libclang-22-dev lld-22 libpolly-22-dev
+          sudo apt-get install -y llvm-22-dev libclang-22-dev lld-22 libpolly-22-dev clang-tools-22
+          echo "CLANG_QUERY=clang-query-22" >> "$GITHUB_ENV"
           echo "CC=gcc-14" >> "$GITHUB_ENV"
           echo "CXX=g++-14" >> "$GITHUB_ENV"
           echo "FB_CONFIGURE=-DLLVM_DIR=/usr/lib/llvm-22/lib/cmake/llvm" >> "$GITHUB_ENV"
@@ -95,12 +97,22 @@ jobs:
       - name: Build
         run: cmake --build build
 
+      # GCC 14 and Apple Clang let a range-based For's temporaries go before the loop, which only
+      # sometimes shows, so the loops that read through one are looked for in the code itself.
+      - name: Range-based For loops over a temporary
+        if: runner.os == 'Linux'
+        run: >-
+          python tools/verify.py --build build --no-build --no-tests --no-programs --no-format
+          --no-tidy
+
       - name: Test
         # A failure says so at once, where the rest would take the job another hour to say the same.
         run: ctest --test-dir build -j 4 --output-on-failure --stop-on-failure
 
       - name: Release builds and repeated concurrent programs
-        run: python tools/verify.py --build build --no-build --no-tests --no-format --no-tidy
+        run: >-
+          python tools/verify.py --build build --no-build --no-tests --no-format --no-tidy
+          --no-range-for
 
   # The VS Code extension's unit tests, of the bundle that ships among them, which only a release
   # ran before.
