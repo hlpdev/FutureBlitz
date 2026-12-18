@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Checks a step before it's called done: the build, every test, the test programs built in
-release mode, the concurrent programs many times over, and clang-format and clang-tidy on what
-changed since the base. CI runs it without the last two.
+release mode, the concurrent programs many times over, clang-format and clang-tidy on what changed
+since the base, and that no range-based For goes over what a temporary holds. CI runs the last on
+its own, on Linux, and the rest without the lint.
 
     python tools/verify.py --build <build folder> [--base origin/master] [--no-format] [--no-tidy]
-                           [--quick] [--jobs N] [--program NAME]... [--only-concurrent]
+                           [--no-range-for] [--quick] [--jobs N] [--program NAME]...
+                           [--only-concurrent]
 
 --quick is a lane's own check: the unit tests, and only the test programs that changed since the
 base, or whose own folder did, as the program tests build them (a release_ one in release mode),
@@ -16,10 +18,12 @@ step's failures come out by program once it's done.
 them and in release, as on another OS where one failed; --only-concurrent runs just the concurrent
 programs, many times over. With --no-build --no-tests --no-format --no-tidy, either is all it does.
 
-clang-format and clang-tidy come from $CLANG_FORMAT and $CLANG_TIDY, or else from PATH.
+clang-format and clang-tidy come from $CLANG_FORMAT and $CLANG_TIDY, or else from PATH, and
+clang-query, which looks for the For loops, from $CLANG_QUERY, or else clang-query on PATH.
 """
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -371,6 +375,65 @@ def check_tidy(base: str, build: Path) -> None:
                 fail(f"{Path(match.group(1)).name}:{line}: {match.group(4)}")
 
 
+# A range-based For whose range reads through a temporary its expression makes: the object of a
+# member call, or an argument to a call, that gives a reference, a pointer, a span, a view, or an
+# iterator, as `for (x : f().all())` or `for (x : *make_shared_list())`. C++23's P2718 keeps that
+# temporary for the loop, as GCC 15 does, but GCC 14 and Apple Clang let it go before the loop
+# reads it. A temporary that's a view or a range adaptor itself owns nothing, so it's left out.
+RANGE_FOR_QUERY = r"""set output diag
+set bind-root false
+let viewish anyOf(qualType(hasCanonicalType(referenceType())), qualType(hasCanonicalType(pointerType())), qualType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(namedDecl(matchesName("span|string_view|_view|subrange|iterator|ref_view|owning|initializer_list")))))))
+let classtemp materializeTemporaryExpr(hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(namedDecl(unless(matchesName("span|string_view|_view|subrange|_Partial|_Pipe|closure|adaptor|__bind_back|initializer_list"))))))))
+let used anyOf(classtemp, implicitCastExpr(has(classtemp)), cxxBindTemporaryExpr(has(classtemp)))
+match cxxForRangeStmt(hasRangeInit(expr(hasDescendant(expr(anyOf(cxxMemberCallExpr(callee(functionDecl(returns(viewish))), has(memberExpr(has(expr(used))))), callExpr(unless(cxxMemberCallExpr()), callee(functionDecl(returns(viewish))), hasAnyArgument(expr(used))), cxxConstructExpr(hasType(viewish), hasAnyArgument(expr(used))))).bind("temporary")))))
+"""
+
+# The folders whose code is fb's own, which the For loops are looked for in.
+RANGE_FOR_FOLDERS = ("cli", "compiler", "lsp", "runtime", "tools")
+
+
+def check_range_for(build: Path) -> None:
+    step("range-based For loops over a temporary's insides")
+    clang_query = tool("CLANG_QUERY", "clang-query")
+    if clang_query is None:
+        fail("clang-query isn't on PATH; set CLANG_QUERY")
+        return
+    database = build / "compile_commands.json"
+    if not database.exists():
+        fail(f"{database} isn't there to say how each file is compiled")
+        return
+    root = ROOT.resolve().as_posix().lower() + "/"
+    files = sorted({Path(entry["file"]).resolve().as_posix()
+                    for entry in json.loads(database.read_text(encoding="utf-8"))})
+    files = [name for name in files if name.lower().startswith(root)
+             and name[len(root):].split("/")[0] in RANGE_FOR_FOLDERS]
+    if not files:
+        fail(f"{database} lists none of fb's own files")
+        return
+    with tempfile.TemporaryDirectory(prefix="fb-range-for-") as scratch:
+        query = Path(scratch) / "query.txt"
+        query.write_text(RANGE_FOR_QUERY, encoding="utf-8")
+        found = re.compile(r'^(.*?):(\d+):\d+: note: "temporary" binds here$', re.M)
+        with ThreadPoolExecutor(jobs) as pool:
+            outputs = pool.map(lambda name: (name, run([clang_query, "-p", str(build), "-f",
+                                                        str(query), name], cwd=ROOT)), files)
+            places = set()
+            for name, output in outputs:
+                text = output.stdout.decode(errors="replace").replace("\r", "")
+                # A file clang can't read isn't checked.
+                if output.returncode != 0 or \
+                        re.search(r"^\S[^\n]*?:\d+:\d+: (fatal )?error: ", text, re.M):
+                    fail(f"clang-query couldn't read {Path(name).relative_to(ROOT).as_posix()}")
+                for match in found.finditer(text):
+                    place = Path(match.group(1)).resolve()
+                    if place.is_relative_to(ROOT.resolve()):
+                        place = place.relative_to(ROOT.resolve())
+                    places.add((place.as_posix(), int(match.group(2))))
+    for path, line in sorted(places):
+        fail(f"{path}:{line}: a range-based For reads through a temporary, which C++23's P2718 "
+             "keeps but GCC 14 and Apple Clang don't; keep it in a local first")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--build", type=Path, required=True)
@@ -381,6 +444,7 @@ def main() -> int:
     parser.add_argument("--no-programs", action="store_true")
     parser.add_argument("--no-format", action="store_true")
     parser.add_argument("--no-tidy", action="store_true")
+    parser.add_argument("--no-range-for", action="store_true")
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--program", action="append", default=[], metavar="NAME")
     parser.add_argument("--only-concurrent", action="store_true")
@@ -440,6 +504,9 @@ def main() -> int:
 
     if not options.no_tidy:
         check_tidy(options.base, build)
+
+    if not options.no_range_for:
+        check_range_for(build)
 
     step("done")
     if failures:

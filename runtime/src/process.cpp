@@ -793,7 +793,8 @@ find_program(const spawn_t& spawn, const std::optional<std::vector<std::string>>
     if (separator != std::wstring::npos) {
         found = program_at(in_folder(spawn.folder, file), has_extension);
     } else {
-        for (const std::string& entry : fb::os::path_entries(path_of(environment))) {
+        const std::string path = path_of(environment);
+        for (const std::string& entry : fb::os::path_entries(path)) {
             std::wstring folder = in_folder(spawn.folder, wide_of(entry));
             if (!folder.ends_with(L'\\') && !folder.ends_with(L'/')) {
                 folder += L'\\';

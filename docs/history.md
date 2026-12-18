@@ -41,6 +41,15 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   on Linux's CI it read the stack after the fold had gone, and CaseFold's example failed. The
   fold is a local now. Test: a runtime test of folds of one, two, and three code points, which a
   WSL build of unicode.cpp without P2718 under ASan stopped at as a stack-use-after-scope.
+- **Range-based For loops over a temporary**: verify.py has a step that looks for a range-based
+  For whose range reads through a temporary its expression makes, the object of a member call or
+  an argument to a call that gives a reference, a pointer, a span, a view, or an iterator, with a
+  clang-query matcher over each of fb's own files; Linux's CI runs it, with clang-tools-22. It
+  found one more: the driver's list of a folder's .fb files went over `*disk::entries(...)`, a
+  shared_ptr that, with no disk cache, was the list's only owner, freed before the loop read it.
+  The list is a local now, and so is the PATH a Windows child is looked for on, which was safe but
+  read the same way. Test: the step, which names driver.cpp:430 on the old code and passes on the
+  new, on Windows, and on WSL's libstdc++ with clang-query-22.
 - **From a Buffer into an array**: a Buffer's ToArray, ReadAll's chunks, a BinaryReader's
   ReadBytes, and StringBuilder's Write added a value at a time, each a call and an index check.
   Buffer's Package `AddTo(items, count)` grows the array once with Resize and copies with
