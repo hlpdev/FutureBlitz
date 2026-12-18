@@ -36,7 +36,11 @@ Bulk operations on big inputs, measured at 1 MB and 8 MB in a release build (202
   changed byte by byte: ToUpper of 8 MB of ASCII went from 495 ms to 11 ms. Test: a runtime test
   that each makes 4 blocks or fewer for 1000 copies of an ASCII text and of "straße ﬁ ΣΣ ", where
   ToUpper and CaseFold made 5016 and 12018; the test binary's operator new, which counts them,
-  moved from image_tests.cpp to heap.cpp.
+  moved from image_tests.cpp to heap.cpp. CaseFold's loop went over the span of a fold that was
+  a temporary, which C++23's P2718 keeps for the loop but GCC 14 and Apple Clang don't have, so
+  on Linux's CI it read the stack after the fold had gone, and CaseFold's example failed. The
+  fold is a local now. Test: a runtime test of folds of one, two, and three code points, which a
+  WSL build of unicode.cpp without P2718 under ASan stopped at as a stack-use-after-scope.
 - **From a Buffer into an array**: a Buffer's ToArray, ReadAll's chunks, a BinaryReader's
   ReadBytes, and StringBuilder's Write added a value at a time, each a call and an index check.
   Buffer's Package `AddTo(items, count)` grows the array once with Resize and copies with

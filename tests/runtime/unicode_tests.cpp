@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 namespace {
 
@@ -60,5 +61,28 @@ TEST_CASE("a String's case changes make a few blocks, not some for each characte
         fb_string_release(string);
         CHECK(take(result) == repeated(changed, 1000));
         CHECK(made <= 4);
+    }
+}
+
+TEST_CASE("a String's case fold keeps each character's fold while it writes it", "[runtime]") {
+    // Folds of one, two, and three code points, alone and among others, as CaseFold's example
+    // has them. A fold read after its character's temporary went, as without C++23's P2718 on
+    // GCC 14 and Apple Clang, wrote what the stack held instead.
+    const std::array<std::pair<std::string_view, std::string_view>, 6> cases{
+        {
+            { "Straße", "strasse" },
+            { "STRASSE", "strasse" },
+            { "ß", "ss" },
+            { "ﬃ", "ffi" },
+            { "\u0390", "\u03B9\u0308\u0301" },
+            { "A\u00DF\u0390\uFB03Z", "ass\u03B9\u0308\u0301ffiz" },
+        },
+    };
+    for (const auto& [text, folded] : cases) {
+        CAPTURE(text);
+        fb_string_t* string =
+            fb_string_from_bytes(text.data(), static_cast<std::int64_t>(text.size()));
+        CHECK(take(fb_unicode_case_fold(string)) == folded);
+        fb_string_release(string);
     }
 }
