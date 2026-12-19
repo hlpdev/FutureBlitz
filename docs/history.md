@@ -3,6 +3,13 @@
 What each milestone and step added, by name, and each review's fixes, as CLAUDE.md kept
 them while each was built. Newest first.
 
+## After 1.5.4
+
+- **fb-bindgen** puts a Function's parameters that don't fit after its parenthesis two steps in
+  from the Function, as `fb fmt` puts a signature's, so a binding whose line breaks passes `fb fmt
+  --check` as made; every bindgen test now checks that fb fmt leaves its module as it is
+  (found by fbengine, 2026-12-19).
+
 ## 1.5.4
 
 Archive extraction and file permissions in std, bulk and per-element speedups, and the range-for check (2026-12-18).

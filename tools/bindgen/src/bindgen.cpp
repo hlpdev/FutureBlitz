@@ -1899,20 +1899,23 @@ private:
         return is_record(clang_getResultType(function));
     }
 
-    /// A line broken to stay within 100 columns where it can, as place() breaks it.
+    /// A line broken to stay within 100 columns where it can, as place() breaks it, a Function's
+    /// parameters as a signature's.
     static std::string wrapped(const std::string& line) {
         std::string text;
         std::size_t column = 0;
-        place(line, line.find_first_not_of(' '), column, text);
+        const std::size_t indent = line.find_first_not_of(' ');
+        place(line, indent, column, text, line.substr(indent).starts_with("Function "));
         return text;
     }
 
     /// Writes `text` at `column`, broken where it doesn't fit within 100 columns: inside its
     /// first parentheses that hold anything, after the commas between what they hold, the lines
     /// lined up after the parenthesis, or a step in from `indent` where the longest part doesn't
-    /// fit there. A part that doesn't fit on a line of its own is broken the same way.
+    /// fit there, two for a `signature`'s parameters, as fb fmt puts them. A part that doesn't fit
+    /// on a line of its own is broken the same way.
     static void place(const std::string_view text, const std::size_t indent, std::size_t& column,
-                      std::string& out) {
+                      std::string& out, const bool signature = false) {
         constexpr std::size_t width = 100;
         std::size_t open = text.find('(');
         while (open != std::string_view::npos && open + 1 < text.size() && text[open + 1] == ')') {
@@ -1950,8 +1953,9 @@ private:
         const std::size_t longest = std::ranges::max(
             parts | std::views::transform([](const std::string_view part) { return part.size(); }));
         std::size_t at = column;
-        if (column + longest > width && indent + 4 < column) {
-            at = indent + 4;
+        const std::size_t step = signature ? 8 : 4;
+        if (column + longest > width && indent + step < column) {
+            at = indent + step;
             out += "\n" + std::string(at, ' ');
             column = at;
         }

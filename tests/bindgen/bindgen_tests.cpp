@@ -3,6 +3,8 @@
 #include "fb/build_config.hpp"
 #include "fb/c_abi.hpp"
 #include "fb/driver.hpp"
+#include "fb/format.hpp"
+#include "fb/source.hpp"
 #include "fb/utf8.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -64,13 +66,17 @@ errors_t diagnostics_of(const std::string& module) {
 }
 
 /// The module fb-bindgen makes of `header`, after the two lines saying where it's from, which
-/// must compile without a word from the compiler.
+/// must compile without a word from the compiler, and be as fb fmt formats it.
 std::string module_of(const std::string_view header, fb::bindgen_options_t options = {}) {
     const std::expected<fb::bindings_t, std::string> made = generate(header, std::move(options));
     INFO((made ? std::string() : made.error()));
     REQUIRE(made);
     INFO(made->text);
     CHECK(diagnostics_of(made->text).empty());
+    const fb::source_file_t file(fb::file_id_t{}, "test.fb", made->text);
+    const auto formatted = fb::format_source(file);
+    REQUIRE(formatted);
+    CHECK(*formatted == made->text);
     const std::size_t start = made->text.find("\n\n");
     return start == std::string::npos ? std::string() : made->text.substr(start + 2);
 }
@@ -476,6 +482,25 @@ TEST_CASE("fb-bindgen keeps its lines within 100 columns", "[bindgen]") {
           "    Function a_function_with_a_long_name(first_parameter: Int32, second_parameter: "
           "Int32,\n"
           "                                         third_parameter: Int32, fourth: Int32)\n"
+          "End Extern\n");
+    // A function's parameters that don't fit after its parenthesis go on the next line, two steps
+    // in from the function, as fb fmt puts a signature's; a field's type, a step in.
+    CHECK(module_of("#include <stdint.h>\n"
+                    "typedef int64_t (*long_callback_t)(const char* first, const char* second, "
+                    "char* into, uint64_t room);\n"
+                    "void a_rather_long_function_name_here(long_callback_t resolve);\n"
+                    "struct a_struct { long_callback_t a_field_with_a_name_long_enough_to_wrap_it; "
+                    "};\n") ==
+          "@CLayout Public Struct a_struct\n"
+          "    Public Field a_field_with_a_name_long_enough_to_wrap_it: Callback(CString, "
+          "CString, Ptr<Int8>,\n"
+          "                                                                      UInt64): "
+          "Int64\n"
+          "End Struct\n"
+          "\n"
+          "Public Extern \"C\"\n"
+          "    Function a_rather_long_function_name_here(\n"
+          "            resolve: Callback(CString, CString, Ptr<Int8>, UInt64): Int64)\n"
           "End Extern\n");
 }
 
@@ -1099,7 +1124,7 @@ TEST_CASE("fb-bindgen breaks long Fields and one-parameter Functions too", "[bin
           "\n"
           "Public Extern \"C\"\n"
           "    Function one_parameter_function_with_a_very_long_name_that_goes_on(\n"
-          "        the_holder_param: Ptr<holder>)\n"
+          "            the_holder_param: Ptr<holder>)\n"
           "End Extern\n");
 }
 
@@ -1321,18 +1346,19 @@ TEST_CASE("fb-bindgen breaks what's inside a long Callback too", "[bindgen]") {
               "(*)(void)), long long));\n") ==
           "Public Extern \"C\"\n"
           "    Function listen_for_events_with_priority_and_reply(\n"
-          "        on_tick: Callback(Float64): Int32, priority: Float64,\n"
-          "        on_event: Callback(Int64, CString, Int64,\n"
-          "                           Callback(Callback(CString, UInt16, UInt16): Int32): Int32): "
-          "Int32): Int32\n"
+          "            on_tick: Callback(Float64): Int32, priority: Float64,\n"
+          "            on_event: Callback(\n"
+          "                Int64, CString, Int64,\n"
+          "                Callback(Callback(CString, UInt16, UInt16): Int32): Int32): Int32): "
+          "Int32\n"
           "    Function install_handlers(\n"
-          "        scope: CString, first: Callback(Callback(Int64, Float64, CString): Int32): "
+          "            scope: CString, first: Callback(Callback(Int64, Float64, CString): Int32): "
           "Int32,\n"
-          "        group: CString, label: CString, weight: Float64, id: Int64,\n"
-          "        second: Callback(\n"
-          "            Callback(CString, Callback(UInt16): Int32, Int64, Callback(): Int32): "
+          "            group: CString, label: CString, weight: Float64, id: Int64,\n"
+          "            second: Callback(\n"
+          "                Callback(CString, Callback(UInt16): Int32, Int64, Callback(): Int32): "
           "Int32,\n"
-          "            Int64): Int32): Int32\n"
+          "                Int64): Int32): Int32\n"
           "End Extern\n");
 }
 
