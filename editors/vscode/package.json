@@ -622,8 +622,8 @@
     "@azure/identity": {
       "@azure/msal-node": "7.1.0"
     },
-    "glob": "14.0.3",
-    "minimatch": "11.0.3",
+    "glob": "14.0.6",
+    "minimatch": "11.0.10",
     "mocha": {
       "diff": "8.0.3",
       "serialize-javascript": "7.1.3"

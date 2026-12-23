@@ -9,6 +9,8 @@ them while each was built. Newest first.
   from the Function, as `fb fmt` puts a signature's, so a binding whose line breaks passes `fb fmt
   --check` as made; every bindgen test now checks that fb fmt leaves its module as it is
   (found by fbengine, 2026-12-19).
+- **The VS Code extension's** npm packages are past their security advisories: minimatch 11.0.10,
+  glob 14.0.6, semver 7.8.6, and parse5 8.1.1 (2026-12-23).
 
 ## 1.5.4
 
