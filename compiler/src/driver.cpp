@@ -1104,10 +1104,26 @@ private:
         return std::nullopt;
     }
 
-    /// Loads and parses the file at `path`, once, for the Import at `imported_at` if any.
+    /// `path`, or for a file in the tests/ folder of a package whose tests are a package of their
+    /// own here, its path in that one: an Import names it by the package's name, game.tests.near,
+    /// and what it can import and see is what the tests can.
+    [[nodiscard]] std::string path_in_tests(const std::string& path) const {
+        for (const package_t& package : m_files.packages) {
+            const std::string folder = package.tests + "/tests/";
+            if (!package.tests.empty() && package.name == package.tests + ".tests" &&
+                path.starts_with(folder)) {
+                return package.prefix + path.substr(folder.size());
+            }
+        }
+
+        return path;
+    }
+
+    /// Loads and parses the file at `named`, once, for the Import at `imported_at` if any.
     /// nullopt when there's no such file.
-    std::optional<std::size_t> load(const std::string& path,
+    std::optional<std::size_t> load(const std::string& named,
                                     const std::optional<span_t> imported_at = std::nullopt) {
+        const std::string path = path_in_tests(named);
         if (const auto found = m_keys.find(key_of(path)); found != m_keys.end()) {
             return found->second;
         }

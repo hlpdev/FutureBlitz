@@ -9,6 +9,11 @@ them while each was built. Newest first.
   "art/game.ico"` in [project] is the Windows executable's icon. `icon_resources()` (icon.cpp)
   makes a .res of the .ico's pictures and their group, and lld links it with the C runtime's
   manifest. One that isn't there, or isn't a whole .ico, is an error at its line on every OS.
+- **`fb check` on a test file whose helpers import helpers** (scpcb-x, 2026-12-24): the loader took
+  a file in tests/ that an Import names, `game.tests.scenes`, for the package's own when `fb test`
+  hadn't loaded it already, so its Imports of tests/ were refused. `path_in_tests()` gives it its
+  path in the tests' package. Test: cli "fb check checks a file of a package's tests/ folder as fb
+  test compiles it".
 - **fb-bindgen** puts a Function's parameters that don't fit after its parenthesis two steps in
   from the Function, as `fb fmt` puts a signature's, so a binding whose line breaks passes `fb fmt
   --check` as made; every bindgen test now checks that fb fmt leaves its module as it is

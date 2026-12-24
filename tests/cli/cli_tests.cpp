@@ -949,6 +949,35 @@ TEST_CASE("fb check checks a file of a package's tests/ folder as fb test compil
     CHECK(checked.exit_code == 0);
     CHECK_FALSE(checked.output.contains("error"));
 
+    // Nor can only the file it's given import a helper: a helper imports another, by its name,
+    // its path, or the folder they're in, however many Imports from the test.
+    write_source("check_tested/tests/more/eight.fb",
+                 "Import tested.tests.helpers\n"
+                 "Import \"../helpers\"\n"
+                 "Public Function Eight(): Int => Four() * 2\n");
+    write_source("check_tested/tests/sixteen.fb",
+                 "Import tested.tests.more\n"
+                 "Public Function Sixteen(): Int => Eight() * 2\n");
+    const std::filesystem::path chained =
+        write_source("check_tested/tests/far_test.fb", "Import std.test\n"
+                                                       "Import \"./sixteen\"\n"
+                                                       "@Test Function IsSixteen()\n"
+                                                       "    Expect(Sixteen() == 16)\n"
+                                                       "End Function\n");
+    const fb::process_result_t deep = fb_run({ "check", fb::to_utf8(chained) });
+    INFO(deep.output);
+    CHECK(deep.exit_code == 0);
+    CHECK_FALSE(deep.output.contains("error"));
+
+    // The package's own files still can't.
+    const std::filesystem::path own =
+        write_source("check_tested/own.fb", "Import tested.tests.helpers\n");
+    const fb::process_result_t refused = fb_run({ "check", fb::to_utf8(own) });
+    INFO(refused.output);
+    CHECK(refused.exit_code == 1);
+    CHECK(refused.output.contains("so the package's own files don't import them"));
+    std::filesystem::remove(own);
+
     // Its own mistakes are found.
     const fb::process_result_t wrong = fb_run({ "check", fb::to_utf8(bad) });
     INFO(wrong.output);
