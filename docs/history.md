@@ -11,6 +11,13 @@ them while each was built. Newest first.
   (found by fbengine, 2026-12-19).
 - **The VS Code extension's** npm packages are past their security advisories: minimatch 11.0.10,
   glob 14.0.6, semver 7.8.6, and parse5 8.1.1 (2026-12-23).
+- **Windows CI's two reds** (2026-12-24), neither from what was pushed. (1) lsp "fb-lsp answers
+  what's piped behind an open whose check is slow" passed only when the check took under 4 seconds
+  beside its 4-second delay, as shutdown waits 5 for the documents' checks and 3 for the requests:
+  a check of 9 seconds lost the hover and the diagnostics in 8.1. The test sets the 5 seconds
+  itself now (`FB_LSP_SETTLE_WAIT`, `server_options_t::settle_wait`), and a check of 9 is answered.
+  (2) The LLVM headers' download ended the configure at GitHub's first refusal; one that fails is
+  tried five times now.
 
 ## 1.5.4
 

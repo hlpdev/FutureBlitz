@@ -1319,8 +1319,8 @@ what's waiting is dropped, as such a client wants no answers to it. As it ends, 
 it, and for 5 seconds past the last byte it took, not 5 seconds in all, which cut a long answer
 short on a busy machine, and every answer behind it, though the client was reading
 (`outbox_t::flush`, by `fd_buffer_t::written`). The tests set the 6 seconds themselves, with
-`FB_LSP_EXIT_WAIT`'s seconds, where a machine's load mustn't decide whether a message outlasts it,
-and make each check slower with `FB_TEST_CHECK_DELAY`'s milliseconds, as a slow machine's are.
+`FB_LSP_EXIT_WAIT`'s seconds, and shutdown's 5 with `FB_LSP_SETTLE_WAIT`'s, where a machine's load
+mustn't decide whether a message or a check outlasts them, and make each check slower with `FB_TEST_CHECK_DELAY`'s milliseconds, as a slow machine's are.
 fb-lsp looks at its own memory every 2 seconds, its private bytes on Windows, its resident set on
 Linux, and its footprint on macOS (`own_memory`), and past its limit, a quarter of the machine's
 memory and 8 GiB at least (`memory_limit`), or `FB_LSP_MEMORY_LIMIT`'s mebibytes for the tests, it

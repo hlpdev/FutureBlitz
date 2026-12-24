@@ -34,6 +34,10 @@ struct server_options_t {
     /// How long a request a worker answers has, from when it came, to get the check it waits for:
     /// past it it's answered RequestFailed, so a check that's stuck keeps no one waiting.
     std::chrono::milliseconds request_deadline{ 30'000 };
+    /// How long shutdown waits for the documents' checks to publish, before it waits for the
+    /// requests before it, as a client may send exit right behind an open: so shutdown's answered
+    /// in 8 seconds, though a check takes minutes.
+    std::chrono::milliseconds settle_wait{ 5'000 };
 };
 
 /// The language server: it takes the client's JSON-RPC messages, answers its requests, and
@@ -85,6 +89,7 @@ private:
     send_t m_send;
     std::mutex m_send_mutex;
     std::chrono::milliseconds m_request_deadline;
+    std::chrono::milliseconds m_settle_wait;
     positions_t m_positions;
     bool m_initialized = false;
     bool m_shut_down = false;

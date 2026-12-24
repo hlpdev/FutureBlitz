@@ -43,16 +43,29 @@ constexpr std::chrono::seconds memory_check(2);
 /// What fb-lsp exits with past its memory limit, an error, for the editor to start it again.
 constexpr int memory_exit_code = 3;
 
-/// default_exit_wait, or for the tests, FB_LSP_EXIT_WAIT's seconds: a test of what's answered
-/// behind a message that holds the thread can't let how busy its machine is decide whether that
-/// message outlasts the wait.
+/// The seconds the environment variable `name` gives, for the tests: how busy a test's machine is
+/// mustn't decide whether what it's about outlasts a wait.
+std::optional<std::chrono::seconds> seconds_from(const char* const name) {
+    const char* const given = std::getenv(name);
+    const long seconds = given != nullptr ? std::strtol(given, nullptr, 10) : 0;
+    return seconds > 0 ? std::optional(std::chrono::seconds(seconds)) : std::nullopt;
+}
+
+/// default_exit_wait, or for the tests, FB_LSP_EXIT_WAIT's seconds.
 std::chrono::seconds exit_wait() {
-    static const std::chrono::seconds wait = [] {
-        const char* const given = std::getenv("FB_LSP_EXIT_WAIT");
-        const long seconds = given != nullptr ? std::strtol(given, nullptr, 10) : 0;
-        return seconds > 0 ? std::chrono::seconds(seconds) : default_exit_wait;
-    }();
+    static const std::chrono::seconds wait =
+        seconds_from("FB_LSP_EXIT_WAIT").value_or(default_exit_wait);
     return wait;
+}
+
+/// The server's options: its own, but for the tests, FB_LSP_SETTLE_WAIT's seconds.
+fb::lsp::server_options_t server_options() {
+    fb::lsp::server_options_t options;
+    if (const std::optional<std::chrono::seconds> wait = seconds_from("FB_LSP_SETTLE_WAIT")) {
+        options.settle_wait = *wait;
+    }
+
+    return options;
 }
 
 /// Writes the messages sent so far, for as long as the client's reading them and a moment past
@@ -107,7 +120,7 @@ void serve() {
         outbox.push(message.dump(-1, ' ', false, fb::lsp::json_t::error_handler_t::replace),
                     std::move(replaces));
     };
-    fb::lsp::server_t server(send);
+    fb::lsp::server_t server(send, server_options());
     // Its own memory, every couple of seconds: past its limit, it says so and ends, as one case
     // that grows without end mustn't take the whole machine, as one took 89 GB, and the editor
     // starts it again, with nothing kept. Never detached, as the reader isn't.

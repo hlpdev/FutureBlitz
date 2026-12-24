@@ -570,7 +570,13 @@ namespace {
 /// Pipes fb-lsp a client's messages at once, as a client may send them: initialize, initialized,
 /// an open document with one error, a hover in it, a message that isn't JSON, shutdown, and exit;
 /// and checks that each is answered, and the document's diagnostics published, before it ends.
-void talk_piped(const fb::environment_t environment) {
+/// Each check takes `check_delay` milliseconds longer, and shutdown waits for the document's a
+/// minute, not 5 seconds, which a busy machine's check outlasts.
+void talk_piped(const std::string& check_delay) {
+    const std::array environment{
+        std::pair<std::string, std::string>("FB_LSP_SETTLE_WAIT", "60"),
+        std::pair<std::string, std::string>("FB_TEST_CHECK_DELAY", check_delay),
+    };
     const folder_t folder({});
     const std::string uri = folder.uri("piped.fb");
     std::string input;
@@ -655,16 +661,13 @@ void talk_piped(const fb::environment_t environment) {
 } // namespace
 
 TEST_CASE("fb-lsp talks JSON-RPC over its stdin and stdout", "[lsp]") {
-    talk_piped({});
+    talk_piped("0");
 }
 
 TEST_CASE("fb-lsp answers what's piped behind an open whose check is slow", "[lsp]") {
-    // FB_TEST_CHECK_DELAY makes each check 4 seconds longer, as a slow machine can: the hover
-    // waits for the open's check, and shutdown for it to publish, before exit ends fb-lsp.
-    const std::array environment{
-        std::pair<std::string, std::string>("FB_TEST_CHECK_DELAY", "4000"),
-    };
-    talk_piped(environment);
+    // 4 seconds, longer than the 3 shutdown waits for the requests: the hover waits for the open's
+    // check, and shutdown for it to publish, before exit ends fb-lsp.
+    talk_piped("4000");
 }
 
 namespace {

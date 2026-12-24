@@ -41,10 +41,6 @@ namespace {
 /// until the client says exit: the client's waiting for it, and it for them.
 constexpr std::chrono::seconds shutdown_wait(3);
 
-/// How long shutdown waits before that for the documents' checks to publish, as a client may send
-/// exit right behind an open: so shutdown's answered in 8 seconds, though a check takes minutes.
-constexpr std::chrono::seconds settle_wait(5);
-
 /// What a request is about changed since the client asked it, so it's the client's to ask again.
 class content_modified_t : public std::runtime_error {
 public:
@@ -182,7 +178,8 @@ void apply_change(std::string& text, const json_t& change, const positions_t& po
 } // namespace
 
 server_t::server_t(send_t send, const options_t& options)
-    : m_send(std::move(send)), m_request_deadline(options.request_deadline) {
+    : m_send(std::move(send)), m_request_deadline(options.request_deadline),
+      m_settle_wait(options.settle_wait) {
     m_toml = std::make_unique<toml_features_t>(
         [this](const json_t& message) { this->send(message); }, m_positions, options.toml);
     workspace_t::options_t workspace = options.workspace;
@@ -601,12 +598,12 @@ std::optional<json_t> server_t::answer(const std::string& method, const json_t& 
         return initialize(params);
     }
 
-    // The documents' checks publish first, as a client may send exit right behind it, for 5
-    // seconds at most; then the requests before it are answered, those the workers have too,
+    // The documents' checks publish first, as a client may send exit right behind it, for
+    // m_settle_wait at most; then the requests before it are answered, those the workers have too,
     // which those checks were what they waited for. A request's own check isn't waited for.
     if (method == "shutdown") {
         m_settled = std::chrono::steady_clock::duration::max().count();
-        const auto checked = std::chrono::steady_clock::now() + settle_wait;
+        const auto checked = std::chrono::steady_clock::now() + m_settle_wait;
         if (m_workspace->settle_documents(checked)) {
             static_cast<void>(m_toml->settle(checked));
         }
