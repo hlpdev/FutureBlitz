@@ -18,6 +18,9 @@ them while each was built. Newest first.
   itself now (`FB_LSP_SETTLE_WAIT`, `server_options_t::settle_wait`), and a check of 9 is answered.
   (2) The LLVM headers' download ended the configure at GitHub's first refusal; one that fails is
   tried five times now.
+- **A red on Linux CI** (2026-12-24): cli "fb test runs a package's tests, filters them, and reports
+  each" wanted two tests' lines in one order, and `fb test` runs them at once and prints each as it
+  ends. It takes either order now.
 
 ## 1.5.4
 

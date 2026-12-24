@@ -3383,11 +3383,12 @@ TEST_CASE("fb test runs a package's tests, filters them, and reports each", "[cl
     });
     INFO(exact.output);
     CHECK(exact.exit_code == 0);
-    CHECK(exact.output.contains("     Running 2 tests\n"
-                                "test tested.counting.Counts ... ok\n"
-                                "test tested.counting.Parses ... ok\n"
-                                "\ntest result: ok. 2 passed; 0 failed; 0 skipped; 9 filtered "
-                                "out; finished in "));
+    // The two run at once, so either's line can come first.
+    CHECK(exact.output.contains("     Running 2 tests\n"));
+    CHECK(exact.output.contains("test tested.counting.Counts ... ok\n"));
+    CHECK(exact.output.contains("test tested.counting.Parses ... ok\n"));
+    CHECK(exact.output.contains("ok\n\ntest result: ok. 2 passed; 0 failed; 0 skipped; 9 "
+                                "filtered out; finished in "));
 
     // A file in the package tests the package.
     const fb::process_result_t file = fb_run({
