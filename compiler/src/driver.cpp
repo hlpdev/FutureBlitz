@@ -6,6 +6,7 @@
 #include "fb/disk.hpp"
 #include "fb/doc.hpp"
 #include "fb/dynamic_library.hpp"
+#include "fb/icon.hpp"
 #include "fb/interface.hpp"
 #include "fb/lexer.hpp"
 #include "fb/link.hpp"
@@ -100,6 +101,8 @@ struct package_t {
     /// Its main file on disk, which isn't one of the modules an Import of its folder brings in,
     /// however project.toml spells it. Empty for a library.
     std::filesystem::path main;
+    /// The .ico file its executable has for its icon, on disk, or empty without one.
+    std::filesystem::path icon;
     /// Its [native] libraries' names, which `Lib` gives.
     std::vector<std::string> natives;
     /// What they link: its archives, found in its folder, and system libraries.
@@ -2805,6 +2808,21 @@ private:
                  manifest->main);
         }
 
+        // Only the program's own is used, which has to be an .ico on every OS, though only Windows
+        // shows it.
+        if (manifest->icon && named == nullptr) {
+            package.icon = root / path_from_utf8(*manifest->icon);
+            if (const std::optional<std::string> ico = disk::read(package.icon); !ico) {
+                fail(manifest->icon_span,
+                     "there's no {} in the package's folder, which 'icon' names", *manifest->icon);
+            } else if (const std::expected<std::string, std::string> resources =
+                           icon_resources(*ico);
+                       !resources) {
+                fail(manifest->icon_span, "{} {}, which a program's icon is", *manifest->icon,
+                     resources.error());
+            }
+        }
+
         read_prebuilt(*manifest, package);
         // A registry's package isn't the program's to fix, nor is a prebuilt library's code,
         // nor one in the cache, opened on its own.
@@ -4469,6 +4487,7 @@ std::expected<compilation_t, std::string> compile_package(
         .root = own.root,
         .program = own.name,
         .interface = own.interface,
+        .icon = own.icon,
     };
     std::error_code error;
     const std::filesystem::path written =
@@ -5589,6 +5608,31 @@ write_debug_symbols(std::span<const std::filesystem::path> binaries) {
     return {};
 }
 
+#ifdef _WIN32
+/// The .ico file `icon` as a resource file in `folder`, which the linker puts in the executable.
+/// It was read when the package was, so it fails only when the file changed since.
+std::expected<std::filesystem::path, std::string> write_icon(const std::filesystem::path& icon,
+                                                             const std::filesystem::path& folder) {
+    std::ifstream file(icon, std::ios::binary);
+    const std::string ico{ std::istreambuf_iterator<char>(file), {} };
+    const std::expected<std::string, std::string> resources = icon_resources(ico);
+    if (!resources) {
+        return std::unexpected(
+            std::format("{} {}", to_utf8(shown_disk_path(icon)), resources.error()));
+    }
+
+    std::filesystem::path written = folder / "icon.res";
+    std::ofstream out(written, std::ios::binary);
+    out << *resources;
+    out.close();
+    if (!out) {
+        return std::unexpected(std::format("cannot write '{}'", to_utf8(written)));
+    }
+
+    return written;
+}
+#endif
+
 } // namespace
 
 std::expected<void, std::string> build_program(const mir_module_t& module,
@@ -5767,6 +5811,20 @@ std::expected<void, std::string> build_program(const mir_module_t& module,
         }
     }
 
+    std::vector<std::filesystem::path> objects{ object };
+#ifdef _WIN32
+    if (compilation.package && !compilation.package->icon.empty()) {
+        const std::expected<std::filesystem::path, std::string> icon =
+            write_icon(compilation.package->icon, folder);
+        if (!icon) {
+            remove_temporary(folder);
+            return std::unexpected(icon.error());
+        }
+
+        objects.push_back(*icon);
+    }
+#endif
+
     // Each library beside it, after those it depends on, links against their import libraries
     // on Windows, and the executable's. An executable whose libraries can't all be made isn't
     // left, nor are those that were.
@@ -5774,8 +5832,7 @@ std::expected<void, std::string> build_program(const mir_module_t& module,
     std::expected<void, std::string> linked =
         emit_object(module, compilation.sources, compilation.file, options, object)
             .and_then([&] {
-                return link_program(std::array{ object }, natives, output,
-                                    beside.empty() ? nullptr : &exports,
+                return link_program(objects, natives, output, beside.empty() ? nullptr : &exports,
                                     mode == build_mode_t::DEBUG);
             })
             .and_then([&] -> std::expected<void, std::string> {

@@ -3859,6 +3859,25 @@ TEST_CASE("a prebuilt library's tests see its Public names, and say why they see
     packages.remove();
 }
 
+TEST_CASE("a package's icon has to be an .ico file that's there", "[driver]") {
+    const packages_t packages;
+    packages.write("app/project.toml",
+                   "[project]\nname = \"app\"\nversion = \"0.1.0\"\nicon = \"art/app.ico\"\n");
+    packages.write("app/main.fb", "Print(\"app\")\n");
+    const auto messages = [&] {
+        const std::expected<fb::compilation_t, std::string> read =
+            fb::compile_file(packages / "app");
+        return read ? packages.messages(*read) : std::vector<std::string>{ read.error() };
+    };
+    CHECK(messages() ==
+          std::vector<std::string>{ "app/project.toml: \"art/app.ico\": there's no art/app.ico in "
+                                    "the package's folder, which 'icon' names" });
+    packages.write("app/art/app.ico", "\x89PNG");
+    CHECK(messages() ==
+          std::vector<std::string>{ "app/project.toml: \"art/app.ico\": art/app.ico isn't an .ico "
+                                    "file, which a program's icon is" });
+}
+
 TEST_CASE("a dependency's project.toml is checked as its own package's is", "[driver]") {
     const packages_t packages;
     packages.write("app/main.fb", "Print(\"app\")\n");

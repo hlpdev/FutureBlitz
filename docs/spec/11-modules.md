@@ -142,6 +142,11 @@ layout = { path = "../layout", version = "0.4" }    # its folder here, 0.4 once 
   written, is an error. A key project.toml doesn't use is a warning, and its other mistakes are
   errors at their lines. A project.toml that can't be read stops the command, as a `.fb` file that
   can't be read does.
+- `icon` in `[project]` is an `.ico` file in the package's folder, `icon = "art/game.ico"`, which
+  the executables built from the package have for their icon on Windows, where Explorer and the
+  taskbar show it. It has to be there and be an `.ico` on every OS, though an executable has no
+  icon in it on Linux and macOS. A library with `type = "library"` can't have one, and a
+  dependency's isn't used.
 - `version` is semver: three numbers without leading zeros, and maybe a pre-release, like
   `"1.0.0-beta.2"`. What the registry shows of a package is in `[project]` too, and `fb publish`
   needs `license` and `description`: `license`, an SPDX expression like `"MIT OR Apache-2.0"`;
@@ -267,8 +272,8 @@ layout = { path = "../layout", version = "0.4" }    # its folder here, 0.4 once 
   `sqlite3 = { dynamic = "native/{target}/sqlite3" }` is a dynamic library (see
   [Native libraries](#native-libraries)). A name is letters, digits, and `_`, `-`, `.`, or `+`,
   not starting with `-`.
-- A path in project.toml, `main`, a dependency's `path`, `[build]`'s program, or a static or
-  dynamic library's, takes `\` as a `/`, as an Import's path does, so a project.toml written on
+- A path in project.toml, `main`, `icon`, a dependency's `path`, `[build]`'s program, or a static
+  or dynamic library's, takes `\` as a `/`, as an Import's path does, so a project.toml written on
   Windows means the same everywhere.
 - A program links every static `[native]` library of its packages: its own code, then each
   package's archives in its project.toml's order, a package's before those of the packages it

@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <initializer_list>
 #include <ios>
 #include <iterator>
 #include <map>
@@ -41,6 +42,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+// After windows.h, which it needs.
+#include <shellapi.h>
 #else
 #include <array>
 #include <csignal>
@@ -916,27 +919,28 @@ TEST_CASE("fb check reports errors with exit code 1", "[cli]") {
 }
 
 TEST_CASE("fb check checks a file of a package's tests/ folder as fb test compiles it", "[cli]") {
-    std::filesystem::remove_all(std::filesystem::path(FB_TEST_OUTPUT) / "tested");
-    write_source("tested/project.toml", "[project]\nname = \"tested\"\nversion = \"0.1.0\"\n");
-    write_source("tested/main.fb", "Import std.core\nPrint(\"main\")\n");
-    write_source("tested/numbers.fb", "Public Function Twice(x: Int): Int => x * 2\n");
+    std::filesystem::remove_all(std::filesystem::path(FB_TEST_OUTPUT) / "check_tested");
+    write_source("check_tested/project.toml",
+                 "[project]\nname = \"tested\"\nversion = \"0.1.0\"\n");
+    write_source("check_tested/main.fb", "Import std.core\nPrint(\"main\")\n");
+    write_source("check_tested/numbers.fb", "Public Function Twice(x: Int): Int => x * 2\n");
     // A helper whose body the check doesn't analyze, which a whole program's lowering would need.
-    write_source("tested/tests/helpers.fb", "Public Function Four(): Int\n"
-                                            "    Local two = 2\n"
-                                            "    Return two * 2\n"
-                                            "End Function\n");
+    write_source("check_tested/tests/helpers.fb", "Public Function Four(): Int\n"
+                                                  "    Local two = 2\n"
+                                                  "    Return two * 2\n"
+                                                  "End Function\n");
     const std::filesystem::path good =
-        write_source("tested/tests/twice_test.fb", "Import std.test\n"
-                                                   "Import tested.numbers\n"
-                                                   "Import tested.tests.helpers\n"
-                                                   "@Test Function TwiceOfTwo()\n"
-                                                   "    Expect(Twice(2) == Four())\n"
-                                                   "End Function\n");
+        write_source("check_tested/tests/twice_test.fb", "Import std.test\n"
+                                                         "Import tested.numbers\n"
+                                                         "Import tested.tests.helpers\n"
+                                                         "@Test Function TwiceOfTwo()\n"
+                                                         "    Expect(Twice(2) == Four())\n"
+                                                         "End Function\n");
     const std::filesystem::path bad =
-        write_source("tested/tests/bad_test.fb", "Import tested.tests.helpers\n"
-                                                 "@Test Function Wrong()\n"
-                                                 "    Local s: String = Four()\n"
-                                                 "End Function\n");
+        write_source("check_tested/tests/bad_test.fb", "Import tested.tests.helpers\n"
+                                                       "@Test Function Wrong()\n"
+                                                       "    Local s: String = Four()\n"
+                                                       "End Function\n");
 
     // Its Import of a helper beside it is a test's, which only the package's own files can't make,
     // and another test's mistake isn't its.
@@ -4936,6 +4940,82 @@ TEST_CASE("fb links with its own lld, with no C++ compiler on PATH", "[cli]") {
     executable += fb::executable_extension;
     const std::vector<std::string> none;
     CHECK(fb::run_process(executable, none).value_or(fb::process_result_t{}).output == "linked\n");
+}
+
+TEST_CASE("on Windows an executable has the icon project.toml names", "[cli]") {
+#ifdef _WIN32
+    const std::filesystem::path app = std::filesystem::path(FB_TEST_OUTPUT) / "icon" / "app";
+    std::filesystem::remove_all(app);
+    std::filesystem::create_directories(app / "art");
+    const std::filesystem::path icon =
+        std::filesystem::path(FB_TEST_PROGRAMS) / "../../assets/brand/favicon.ico";
+    std::filesystem::copy_file(icon, app / "art/app.ico");
+    std::ofstream(app / "main.fb", std::ios::binary) << "Import std.core\nPrint(\"icon\")\n";
+    const std::string project = "[project]\nname = \"app\"\nversion = \"0.1.0\"\n";
+
+    // A resource of the executable's, read as data, by its type's number and its own.
+    const std::filesystem::path program = app / "build/app.exe";
+    const auto resource = [&](const WORD type, const WORD name) {
+        std::string bytes;
+        if (const HMODULE file =
+                LoadLibraryExW(program.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE)) {
+            if (const HRSRC found =
+                    FindResourceW(file, MAKEINTRESOURCEW(name), MAKEINTRESOURCEW(type))) {
+                bytes.assign(static_cast<const char*>(LockResource(LoadResource(file, found))),
+                             SizeofResource(file, found));
+            }
+
+            FreeLibrary(file);
+        }
+
+        return bytes;
+    };
+    constexpr WORD picture = 3;
+    constexpr WORD group = 14;
+    constexpr WORD manifest = 24;
+    for (const bool release : { false, true }) {
+        INFO((release ? "release" : "debug"));
+        std::ofstream(app / "project.toml", std::ios::binary)
+            << project << "icon = \"art/app.ico\"\n";
+        std::vector<std::string> arguments{ "build", fb::to_utf8(app) };
+        if (release) {
+            arguments.emplace_back("--release");
+        }
+
+        const fb::process_result_t built = fb_run(arguments);
+        INFO(built.output);
+        REQUIRE(built.exit_code == 0);
+        const std::vector<std::string> none;
+        CHECK(fb::run_process(program, none).value_or(fb::process_result_t{}).output == "icon\n");
+
+        // favicon.ico has three pictures, PNGs, and each is there with the C runtime's manifest.
+        CHECK(resource(group, 1).size() == 6 + (3 * 14));
+        std::ifstream file(icon, std::ios::binary);
+        const std::string ico{ std::istreambuf_iterator<char>(file), {} };
+        for (const WORD number : std::initializer_list<WORD>{ 1, 2, 3 }) {
+            const std::string bytes = resource(picture, number);
+            CHECK(bytes.starts_with("\x89PNG"));
+            CHECK(ico.contains(bytes));
+        }
+
+        const std::string kept = resource(manifest, 1);
+        CHECK(kept.contains("<assembly"));
+
+        // Windows makes an icon of it, as Explorer does.
+        HICON shown = nullptr;
+        CHECK(ExtractIconExW(program.c_str(), 0, &shown, nullptr, 1) == 1);
+        CHECK(shown != nullptr);
+        DestroyIcon(shown);
+
+        // Without it, an executable has none, and the same manifest.
+        std::ofstream(app / "project.toml", std::ios::binary) << project;
+        REQUIRE(fb_run(arguments).exit_code == 0);
+        CHECK(resource(group, 1).empty());
+        CHECK(resource(manifest, 1) == kept);
+    }
+#else
+    SKIP("only a Windows executable has an icon in it");
+#endif
 }
 
 TEST_CASE("on Windows a debug build writes a PDB beside each binary, and a release build none",

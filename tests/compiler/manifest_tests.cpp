@@ -448,6 +448,23 @@ TEST_CASE("[project] says what a registry shows of the package", "[manifest]") {
               .contains("isn't a version"));
 }
 
+TEST_CASE("[project] icon names the executable's icon, a file in the package's folder",
+          "[manifest]") {
+    const std::string_view project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n";
+    const read_t game = read(std::format("{}icon = 'art\\game.ico'\n", project));
+    CHECK(game.diagnostics.empty());
+    CHECK(game.manifest.value_or(fb::manifest_t{}).icon == "art/game.ico");
+    CHECK_FALSE(read(project).manifest.value_or(fb::manifest_t{}).icon);
+
+    CHECK(read(std::format("{}icon = \"../game.ico\"\n", project)).diagnostics ==
+          diagnostics_t{ "error: \"../game.ico\": 'icon' is an .ico file in the package's folder, "
+                         "like \"icon.ico\" or \"art/icon.ico\", not \"../game.ico\"" });
+    CHECK(read(std::format("{}icon = true\n", project)).diagnostics.size() == 1);
+    CHECK(read(std::format("{}type = \"library\"\nicon = \"game.ico\"\n", project)).diagnostics ==
+          diagnostics_t{ "error: \"game.ico\": a library has no icon; the programs that use it "
+                         "have theirs" });
+}
+
 TEST_CASE("a license is an SPDX expression", "[manifest]") {
     const std::vector<std::string_view> licenses{
         "MIT",

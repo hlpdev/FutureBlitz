@@ -350,6 +350,17 @@ private:
                 } else if (text) {
                     manifest.main = with_slashes(*text);
                 }
+            } else if (name == "icon") {
+                const std::optional<std::string> text = string_of(field, value, "\"icon.ico\"");
+                manifest.icon_span = span_of(value.source());
+                if (text && !is_inside(*text)) {
+                    fail(manifest.icon_span,
+                         "'icon' is an .ico file in the package's folder, like \"icon.ico\" or "
+                         "\"art/icon.ico\", not \"{}\"",
+                         *text);
+                } else if (text) {
+                    manifest.icon = with_slashes(*text);
+                }
             } else if (name == "build") {
                 fail(span_of(field.source()),
                      "a build step is a table of its own, [build], with the program it runs, "
@@ -369,6 +380,10 @@ private:
 
         if (manifest.type == package_type_t::LIBRARY && manifest.main_span) {
             fail(*manifest.main_span, "a library has no main file; its files are its modules");
+        }
+
+        if (manifest.type == package_type_t::LIBRARY && manifest.icon) {
+            fail(manifest.icon_span, "a library has no icon; the programs that use it have theirs");
         }
     }
 
@@ -939,7 +954,7 @@ constexpr std::array<manifest_table_t, 6> tables{
     },
 };
 
-constexpr std::array<manifest_key_t, 24> keys{
+constexpr std::array<manifest_key_t, 25> keys{
     {
         {
             .table = "project",
@@ -970,6 +985,12 @@ constexpr std::array<manifest_key_t, 24> keys{
             .key = "main",
             .description = "Its main file, a `.fb` file in its folder, `main.fb` unless it says",
             .example = R"("main.fb")",
+        },
+        {
+            .table = "project",
+            .key = "icon",
+            .description = "Its executable's icon on Windows, an `.ico` file in its folder",
+            .example = R"("icon.ico")",
         },
         {
             .table = "project",

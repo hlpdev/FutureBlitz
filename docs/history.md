@@ -5,6 +5,10 @@ them while each was built. Newest first.
 
 ## After 1.5.4
 
+- **An executable's icon** (scpcb-x's ask of 2026-11-16, the user's yes 2026-12-24): `icon =
+  "art/game.ico"` in [project] is the Windows executable's icon. `icon_resources()` (icon.cpp)
+  makes a .res of the .ico's pictures and their group, and lld links it with the C runtime's
+  manifest. One that isn't there, or isn't a whole .ico, is an error at its line on every OS.
 - **fb-bindgen** puts a Function's parameters that don't fit after its parenthesis two steps in
   from the Function, as `fb fmt` puts a signature's, so a binding whose line breaks passes `fb fmt
   --check` as made; every bindgen test now checks that fb fmt leaves its module as it is
@@ -21,6 +25,9 @@ them while each was built. Newest first.
 - **A red on Linux CI** (2026-12-24): cli "fb test runs a package's tests, filters them, and reports
   each" wanted two tests' lines in one order, and `fb test` runs them at once and prints each as it
   ends. It takes either order now.
+- **Two cli tests that shared a folder** (2026-12-24): "fb check checks a file of a package's tests/
+  folder as fb test compiles it" emptied cli/tested as it started, while the test above built its
+  package there, when the two ran at once. It has a folder of its own now.
 
 ## 1.5.4
 

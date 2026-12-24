@@ -116,6 +116,10 @@ struct manifest_t {
     /// The main file, from the project.toml's folder. A package without it is a library.
     std::string main = "main.fb";
     std::optional<span_t> main_span;
+    /// `[project] icon`: the .ico file its executables have for their icon on Windows, from the
+    /// project.toml's folder.
+    std::optional<std::string> icon;
+    span_t icon_span;
     std::vector<dependency_t> dependencies;
     /// Its [native] libraries, in the order the file has them.
     std::vector<native_t> natives;

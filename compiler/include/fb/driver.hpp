@@ -50,6 +50,8 @@ struct package_info_t {
     /// A prebuilt library: its interface file, whose modules `fb check` checks, in place of
     /// source, which `fb build` needs. Empty for any other package.
     std::filesystem::path interface;
+    /// The .ico file its executable has for its icon on Windows, or empty without one.
+    std::filesystem::path icon;
 };
 
 /// A library the program has beside its executable, as its project.toml's `link = "beside"` says:
