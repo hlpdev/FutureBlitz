@@ -870,8 +870,11 @@ private:
             return false;
         }
 
+        // A number is a tuple's element here, as in "pair.1[0]": a "t.0.1" is one decimal.
         const bool operand = a.kind == IDENTIFIER || a.kind == RIGHT_PAREN ||
-                             a.kind == RIGHT_BRACKET || a.kind == KW_SELF || a.kind == KW_SUPER;
+                             a.kind == RIGHT_BRACKET || a.kind == RIGHT_BRACE ||
+                             a.kind == INTEGER || a.kind == DECIMAL || a.kind == KW_SELF ||
+                             a.kind == KW_SUPER;
         if (b.kind == LEFT_PAREN) {
             return !operand && a.kind != KW_NEW && a.kind != KW_FUNCTION && a.kind != KW_FUNC &&
                    a.kind != KW_CALLBACK;

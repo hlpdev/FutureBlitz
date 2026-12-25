@@ -33,6 +33,9 @@ them while each was built. Newest first.
 - **Two cli tests that shared a folder** (2026-12-24): "fb check checks a file of a package's tests/
   folder as fb test compiles it" emptied cli/tested as it started, while the test above built its
   package there, when the two ran at once. It has a folder of its own now.
+- **`fb fmt` on a tuple's element that's indexed or called** (scpcb-x, 2026-12-25): it wrote
+  `pair.1[0]` as `pair.1 [0]`, `pair.1(4)` as `pair.1 (4)`, and `{"a": 1}["a"]` as
+  `{"a": 1} ["a"]`. They have no space now, as a name has none.
 
 ## 1.5.4
 

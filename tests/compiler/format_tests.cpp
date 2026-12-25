@@ -144,6 +144,9 @@ TEST_CASE("formatting writes member access, ranges, and calls without spaces", "
     CHECK(formatted("x = a[1 .. 3]\n") == "x = a[1..3]\n");
     CHECK(formatted("x = F (1)\n") == "x = F(1)\n");
     CHECK(formatted("If(a)Then Print(1)\n") == "If (a) Then Print(1)\n");
+    // A tuple's element and a map are indexed and called as a name is.
+    CHECK(formatted("x = a.1 [0]\ny = a.0.1 (2)\n") == "x = a.1[0]\ny = a.0.1(2)\n");
+    unchanged("Print(a.1[0], a.0.1[0], a.1(2), a.0.1(2), {\"a\": 1}[\"a\"])\n");
     unchanged("Function Sum(values: Int...): Int\n    Return 0\nEnd Function\n");
     unchanged("i++\nj--\n");
 }
