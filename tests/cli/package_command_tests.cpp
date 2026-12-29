@@ -3,6 +3,7 @@
 
 #include "../compiler/package_helpers.hpp"
 #include "../compiler/registry_server.hpp"
+#include "fb/interface.hpp"
 #include "fb/process.hpp"
 #include "fb/toolchain.hpp"
 #include "fb/utf8.hpp"
@@ -812,6 +813,27 @@ TEST_CASE("fb login doesn't wait for the browser it opens", "[cli-packages]") {
     std::this_thread::sleep_until(started + std::chrono::seconds(7));
 }
 
+namespace {
+
+/// A build step's program that makes the module `name`, whose Picked panics past its two values.
+std::string step_making(const std::string_view name) {
+    return std::format("Import std.core\n"
+                       "Import std.io\n"
+                       "Import std.os\n"
+                       "Function Make() Throws IOError\n"
+                       "    Local out = Path(Env.Get(\"FB_BUILD_OUT\") ?? \"\")\n"
+                       "    Try File.WriteText(out / \"{}\", \"Import std.core\\n"
+                       "Public Global Values: Int32[] = [1, 2]\\n"
+                       "Public Function Picked(at: Int32): Int32\\n"
+                       "    Return Values[at]\\n"
+                       "End Function\\n\")\n"
+                       "End Function\n"
+                       "Try Make()\n",
+                       name);
+}
+
+} // namespace
+
 TEST_CASE(
     "a program names its packages' files and std's without the folders of the PC it's built on",
     "[cli-packages]") {
@@ -839,14 +861,22 @@ TEST_CASE(
                     {
                         {
                             "hall.fb",
+                            "Import \"./made\" As Made\n"
                             "Public Function Wall(height: Int32): Int32\n"
                             "    Assert(height > 0, \"a wall has a height\")\n"
                             "    Return height * 2\n"
+                            "End Function\n"
+                            "Public Function Brick(at: Int32): Int32\n"
+                            "    Return Made.Picked(at)\n"
                             "End Function\n",
                         },
-                    });
+                        { "step/make.fb", step_making("made.fb") },
+                    },
+                    "[build]\nprogram = \"step/make.fb\"\n");
+    sandbox.write("game/step/make.fb", step_making("res.fb"));
     sandbox.write("game/project.toml",
                   "[project]\nname = \"game\"\nversion = \"0.1.0\"\nmain = \"app/main.fb\"\n\n"
+                  "[build]\nprogram = \"step/make.fb\"\n\n"
                   "[registries]\nlocal = { index = \"../registry/index\" }\n\n"
                   "[dependencies]\n"
                   "shapes = { version = \"0.3\", registry = \"local\" }\n"
@@ -858,21 +888,29 @@ TEST_CASE(
                   "Import std.text\n"
                   "Import shapes\n"
                   "Import walls\n"
+                  "Import game.res As Res\n"
                   "Local what = Env.Get(\"BREAKS\") ?? \"\"\n"
                   "If what == \"shapes\" Then Print(\"{Side([1, 2], 5)}\")\n"
                   "If what == \"walls\" Then Print(\"{Wall(what.Length - 5)}\")\n"
                   "If what == \"std\" Then Print(Try File.ReadText(\"nowhere.txt\"))\n"
                   "Local own = Function() => Panic(\"our own\")\n"
                   "If what == \"own\" Then own()\n"
+                  "If what == \"made\" Then Print(\"{Res.Picked(9)}\")\n"
+                  "If what == \"walls' made\" Then Print(\"{Brick(9)}\")\n"
+                  // The compiler makes the code of these two.
+                  "If [what] == [\"none\"] Then Print(\"{[what, what]}\")\n"
                   "Print(\"nothing broke\")\n");
 
     // What each way to break prints: where it broke, and that in its trace.
-    const auto check_names = [&](const std::filesystem::path& program, const std::string_view own) {
+    const auto check_names = [&](const std::filesystem::path& program, const std::string_view own,
+                                 const std::string_view made = "res.fb") {
         for (const auto& [what, file] : std::vector<std::pair<std::string, std::string>>{
                  { "shapes", "shapes-0.3.0/area.fb" },
                  { "walls", "walls-0.4.0/hall.fb" },
                  { "std", "std/io/request.fb" },
                  { "own", std::string(own) },
+                 { "made", std::string(made) },
+                 { "walls' made", "walls-0.4.0/made.fb" },
              }) {
             const std::vector<std::pair<std::string, std::string>> breaks{ { "BREAKS", what } };
             const std::expected<fb::process_result_t, std::string> ran =
@@ -903,7 +941,9 @@ TEST_CASE(
         const std::filesystem::path release = build("out/release", { "--release" });
         check_names(release, "app/main.fb");
         check_no_folders(release);
-        check_names(build("out/debug", {}), "app/main.fb");
+        // A debug build names what its own step makes by where it is, as messages do.
+        check_names(build("out/debug", {}), "app/main.fb",
+                    std::format("build/steps/{}/debug/game/out/res.fb", fb::build_target()));
     }
 
     {

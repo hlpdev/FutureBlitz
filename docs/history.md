@@ -54,6 +54,16 @@ them while each was built. Newest first.
   built on", each failing on the old code, debugger "lldb finds a package's source and std's,
   which panics name without their folders", and "fb run and fb test tell a package's program its
   package's folder".
+- **A panic in code the compiler makes named project.toml** (lane-scene, 2026-12-29, from a release
+  of fbengine's cooked_game with its project.toml's whole path in it): the code of an array's `==`,
+  Hash, ToString, and Debug has no span, and codegen made a place of it, line 1 of the first
+  source, which is project.toml, or without a package, the main file. An element's `==` that
+  shortens the other array panicked "at project.toml:1:1". `span_t::nowhere()` tells one, and its
+  place is null, as other code with none has: the panic shows no place, and its trace says where
+  the comparison is. Nothing else in project.toml can be named in a program. Tests: programs
+  "panic_equality_shrinks", and cli-packages "a program names its packages' files and std's
+  without the folders of the PC it's built on", which now compares and shows arrays and has a
+  build step in the program and in a dependency, both failing on the old code.
 
 ## 1.5.4
 

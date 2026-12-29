@@ -32,6 +32,12 @@ struct span_t {
         return begin == end;
     }
 
+    /// Whether it's a span_t{}, which code the compiler makes itself has: it's nowhere in the
+    /// source, though its `file` is the first one's, a package's project.toml.
+    [[nodiscard]] constexpr bool nowhere() const {
+        return file == file_id_t{} && begin == 0 && end == 0;
+    }
+
     [[nodiscard]] constexpr bool contains(const std::uint32_t offset) const {
         return offset >= begin && offset < end;
     }

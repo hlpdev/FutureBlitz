@@ -1,0 +1,21 @@
+Import std.core
+
+// An element's == that takes the other array's elements away ends the comparison, whose code the
+// compiler makes: the panic has no place of its own to name, and the trace says where the == is.
+
+Global others = [Room(), Room()]
+
+Class Room
+    Field Number: Int
+
+    Operator ==(left: Room, right: Room): Bool
+        others.Clear()
+        Return left.Number == right.Number
+    End Operator
+
+    Method Hash(): Int64
+        Return Number
+    End Method
+End Class
+
+Print([Room(), Room()] == others)

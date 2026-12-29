@@ -115,6 +115,8 @@ A call to a throwing function must be inside a `Try` block or prefixed with `Try
   one's message shows.
 - A panic prints `panic: <message> at <file>:<line>:<column>`, then its stack trace, and exits
   with code 101, so tests and tools can tell it from a normal exit.
+- A panic in code the compiler makes, as an array's `==`, has no place, so it prints only its
+  message, and its stack trace says which line of the program ran that code.
 - A program may run on another PC, so it names its files without the folders of the one it was
   built on: std's as `std/core/error.fb`; a dependency's by its package, its version, and its
   path from the package's folder, as `physics-1.2.0/shapes.fb`; a prebuilt library's own by its

@@ -2986,8 +2986,13 @@ private:
         return LLVMGetParam(m_llvm_function, static_cast<unsigned>(m_function->parameter_count));
     }
 
-    /// The fb_location_t of `span` itself.
+    /// The fb_location_t of `span` itself, or null for one that's nowhere, so a panic there shows
+    /// no place, and its trace shows where the program was.
     LLVMValueRef own_location(const span_t span) {
+        if (span.nowhere()) {
+            return LLVMConstNull(m_ptr);
+        }
+
         const source_file_t& file = m_sources.get(span.file);
         const location_t start = file.location_of(span.begin, column_unit_t::CODEPOINT);
         std::array<LLVMValueRef, 3> fields{

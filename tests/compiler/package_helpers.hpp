@@ -173,17 +173,18 @@ public:
 
     /// A library package in `folder`, ready to publish: its project.toml, with `dependencies`
     /// as [dependencies]' lines and the registry on disk beside it as `local` in [registries], a
-    /// license, a readme, and `files`, by their paths in it.
+    /// license, a readme, and `files`, by their paths in it. `more` goes at project.toml's end.
     void library(const std::string_view folder, const std::string_view name,
                  const std::string_view version, const std::string_view dependencies,
-                 const std::vector<std::pair<std::string, std::string>>& files) const {
+                 const std::vector<std::pair<std::string, std::string>>& files,
+                 const std::string_view more = {}) const {
         write(std::string(folder) + "/project.toml",
               std::string("[project]\nname = \"") + std::string(name) + "\"\nversion = \"" +
                   std::string(version) +
                   "\"\ntype = \"library\"\ndescription = \"A test package\"\nlicense = "
                   "\"MIT\"\n\n[registries]\nlocal = { index = \"../registry/index\" "
                   "}\n\n[dependencies]\n" +
-                  std::string(dependencies));
+                  std::string(dependencies) + std::string(more));
         write(std::string(folder) + "/LICENSE", "MIT License\n");
         write(std::string(folder) + "/README.md", std::string("# ") + std::string(name) + "\n");
         for (const auto& [path, text] : files) {
