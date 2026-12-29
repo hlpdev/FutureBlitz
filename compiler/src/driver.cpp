@@ -304,15 +304,20 @@ bool is_link(const std::filesystem::path& entry) {
     return !real || !folder || *real != *folder / entry.filename();
 }
 
+/// Whether FB_PATHS=absolute asks for files' whole paths, as an editor with no folder open does.
+bool wants_whole_paths() {
+    const char* paths = std::getenv("FB_PATHS");
+    return paths != nullptr && std::string_view(paths) == "absolute";
+}
+
 /// A file on disk as messages name it: from the current folder when it's under it, or else
-/// where it is. FB_PATHS=absolute asks for where it is always, as an editor with no folder open
-/// does, whose problems can't be found from the folder fb runs in.
+/// where it is. FB_PATHS=absolute asks for where it is always, since an editor with no folder
+/// open can't find problems from the folder fb runs in.
 std::filesystem::path shown_disk_path(const std::filesystem::path& path) {
     std::error_code error;
     const std::filesystem::path current = std::filesystem::current_path(error);
     std::filesystem::path normal = path.lexically_normal();
-    if (const char* paths = std::getenv("FB_PATHS");
-        paths != nullptr && std::string_view(paths) == "absolute") {
+    if (wants_whole_paths()) {
         return error ? normal : (current / normal).lexically_normal();
     }
 
@@ -342,6 +347,43 @@ std::string shown_path(const file_set_t& files, const std::string_view path) {
     }
 
     return to_utf8(shown_disk_path(disk_path(files, path)));
+}
+
+/// How a program built from the file at `path` names it, in its panics and stack traces, which
+/// may show on another PC: a dependency's by its package, its version, and its path from the
+/// package's folder, as "fbengine-1.9.2/render.fb", std's as "std/core/error.fb", and the
+/// program's own from its package's folder, or without one, its main file's. nullopt where it
+/// names it as messages do: a debug build, which runs where it's built, has an editor open its
+/// own files, those of a dependency under the current folder that isn't in the cache, and under
+/// FB_PATHS=absolute, every one.
+std::optional<std::string> built_path(const file_set_t& files, const std::string_view path,
+                                      const build_mode_t mode) {
+    if (!files.root || path.starts_with("std/")) {
+        return std::nullopt;
+    }
+
+    const package_t* package = package_named(files, path);
+    const package_t* own = files.packages.empty() ? nullptr : &files.packages.front();
+    const bool dependency = package != nullptr && package != own && package->tests != own->name;
+    if (mode == build_mode_t::DEBUG &&
+        (!dependency || wants_whole_paths() ||
+         (shown_disk_path(package->root).is_relative() && !in_cache(package->root)))) {
+        return std::nullopt;
+    }
+
+    if (package == nullptr) {
+        return std::string(path);
+    }
+
+    // A prebuilt library's modules are at their lines in its interface file.
+    std::string file = package->interface.empty() ? std::string(path.substr(package->prefix.size()))
+                                                  : to_utf8(package->interface.filename());
+    if (package == own) {
+        return file;
+    }
+
+    return dependency ? std::format("{}-{}/{}", package->name, package->version, file)
+                      : "tests/" + file;
 }
 
 /// `text` with ASCII letters in lower case, as a disk that ignores letter case compares names.
@@ -570,6 +612,7 @@ public:
             m_compilation.ast.set_base(std::shared_ptr<const ast_t>(m_parsed, &m_parsed->ast));
         }
 
+        name_built(main.id(), path);
         m_loaded.push_back({ .path = path, .file = main.id() });
         m_keys.emplace(key_of(path), 0);
         parse_file(0, &m_compilation.tokens);
@@ -1119,6 +1162,30 @@ private:
         return path;
     }
 
+    /// Names `file`, the one at `path` in the program, as a build of it does. A library's build
+    /// names its files by their paths in the program, and its empty main file as the package, so
+    /// it's the same wherever it's built. An editor's check builds nothing.
+    void name_built(const file_id_t file, const std::string& path,
+                    const std::string_view extension = {}) {
+        if (m_files.root_bodies) {
+            return;
+        }
+
+        const std::optional<package_info_t>& package = m_compilation.package;
+        std::optional<std::string> name;
+        if (const generated_file_t* generated = generated_file(m_files, path)) {
+            name = m_compilation.sources.get(generated->origin.file).built_path();
+        } else if (package && package->library && !m_files.testing) {
+            name = file == m_compilation.file ? package->name : path;
+        } else {
+            name = built_path(m_files, path, m_mode);
+        }
+
+        if (name) {
+            m_compilation.sources.name_built(file, *name + std::string(extension));
+        }
+    }
+
     /// Loads and parses the file at `named`, once, for the Import at `imported_at` if any.
     /// nullopt when there's no such file.
     std::optional<std::size_t> load(const std::string& named,
@@ -1157,6 +1224,7 @@ private:
         const file_id_t file = m_compilation.sources.add(
             shown_path(m_files, path), std::move(*text),
             generated != nullptr ? std::optional(generated->origin) : std::nullopt);
+        name_built(file, path);
         if (m_files.root && generated == nullptr && prebuilt_package(m_files, path) == nullptr) {
             std::error_code ignored;
             note_disk_path(m_compilation, file,
@@ -1340,6 +1408,7 @@ private:
         std::string module =
             entry.failed ? failed_proto_module(entry.file, shown) : generate_proto(entry.file);
         const file_id_t file = m_compilation.sources.add(shown + ".fb", std::move(module));
+        name_built(file, path, ".fb");
         if (m_files.root) {
             std::error_code ignored;
             const auto at = static_cast<std::size_t>(std::to_underlying(file));
@@ -3583,6 +3652,10 @@ void add_examples(compilation_t& compilation, file_set_t& files,
 
         const std::string shown = shown_path(files, path);
         const file_id_t origin = compilation.sources.add(shown, std::move(*text));
+        if (std::optional<std::string> name = built_path(files, path, mode)) {
+            compilation.sources.name_built(origin, *std::move(name));
+        }
+
         // The LSP shows an example's places in its doc comment, in the file on disk.
         if (files.root && prebuilt_package(files, path) == nullptr) {
             std::error_code error;
@@ -5495,12 +5568,7 @@ std::expected<library_build_t, std::string> build_library(const compilation_t& c
 
     const mir_module_t module =
         lower(compilation.ast, compilation.analysis, compilation.package->name);
-    codegen_options_t options{ .mode = mode, .folder = folder };
-    for (const module_t& each : compilation.ast.modules().modules()) {
-        options.paths.emplace(each.file, each.path);
-    }
-
-    options.paths[compilation.file] = compilation.package->name;
+    const codegen_options_t options{ .mode = mode, .folder = folder };
     const std::expected<std::string, std::string> code =
         emit_bitcode(module, compilation.sources, compilation.file, options);
     if (!code) {
@@ -5604,20 +5672,37 @@ beside_binary(const beside_library_t& library, const build_mode_t mode,
 /// On macOS, an executable and the libraries beside it each get a .dSYM beside them with their
 /// debug info, a release build's line tables too, which a debugger finds them by, as dsymutil makes
 /// it from the object files, which the build removes. Elsewhere the debug info is in the binaries.
+/// What dsymutil finds the object files by, their paths, then goes from a release's, which may go
+/// to other PCs, as rustc strips one, with Apple's strip, which signs what it changes again.
 std::expected<void, std::string>
-write_debug_symbols(std::span<const std::filesystem::path> binaries) {
+write_debug_symbols(std::span<const std::filesystem::path> binaries, const build_mode_t mode) {
     if (!build_config::target_triple.contains("apple")) {
         return {};
     }
 
     for (const std::filesystem::path& binary : binaries) {
-        const std::array arguments{ std::string("dsymutil"), to_utf8(binary) };
-        const std::expected<process_result_t, std::string> made =
-            run_process("/usr/bin/xcrun", arguments);
-        if (!made || made->exit_code != 0) {
-            return std::unexpected(std::format("couldn't write {}'s debug info with dsymutil: {}",
-                                               to_utf8(binary.filename()),
-                                               made ? made->output : made.error()));
+        const auto run = [&](std::vector<std::string> arguments,
+                             const std::string_view what) -> std::expected<void, std::string> {
+            arguments.push_back(to_utf8(binary));
+            const std::expected<process_result_t, std::string> made =
+                run_process("/usr/bin/xcrun", arguments);
+            if (!made || made->exit_code != 0) {
+                return std::unexpected(std::format("couldn't {} with {}: {}", what,
+                                                   arguments.front(),
+                                                   made ? made->output : made.error()));
+            }
+
+            return {};
+        };
+        const std::string name = to_utf8(binary.filename());
+        std::expected<void, std::string> done =
+            run({ "dsymutil" }, std::format("write {}'s debug info", name));
+        if (done && mode == build_mode_t::RELEASE) {
+            done = run({ "strip", "-S" }, std::format("take the build's paths out of {}", name));
+        }
+
+        if (!done) {
+            return done;
         }
     }
 
@@ -5883,7 +5968,7 @@ std::expected<void, std::string> build_program(const mir_module_t& module,
                     written.push_back(output.parent_path() / path_from_utf8(library.file));
                 }
 
-                return write_debug_symbols(written);
+                return write_debug_symbols(written, mode);
             })
             .and_then([&] { return copy_beside(natives.dynamic, output); });
     remove_temporary(folder);

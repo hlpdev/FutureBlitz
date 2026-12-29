@@ -196,4 +196,10 @@ const source_file_t& source_manager_t::get(const file_id_t id) const {
     return *m_files[index];
 }
 
+void source_manager_t::name_built(const file_id_t id, std::string path) {
+    const auto index = std::to_underlying(id);
+    assert(index < m_files.size());
+    m_files[index]->name_built(std::move(path));
+}
+
 } // namespace fb

@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace fb {
@@ -78,7 +79,8 @@ struct frame_t {
 /// The frames that markers point at, and the names they use, each once.
 class frames_t {
 public:
-    explicit frames_t(LLVMContextRef context) : m_context(context) {}
+    frames_t(LLVMContextRef context, const trace_names_t& names)
+        : m_context(context), m_names(names) {}
 
     /// The frame of a call at `location`, after those of the calls it's inlined into.
     std::uint32_t frame(LLVMMetadataRef location) {
@@ -89,11 +91,9 @@ public:
         LLVMMetadataRef inlined = LLVMDILocationGetInlinedAt(location);
         const std::uint32_t parent = inlined != nullptr ? frame(inlined) : no_frame;
         LLVMMetadataRef scope = LLVMDILocationGetScope(location);
-        unsigned length = 0;
-        const char* file = LLVMDIFileGetFilename(LLVMDIScopeGetFile(scope), &length);
         const frame_t made{
             .name = text(name_of(subprogram_of(scope))),
-            .file = text(std::string_view(file, length)),
+            .file = text(file_name(LLVMDIScopeGetFile(scope))),
             .line = LLVMDILocationGetLine(location),
             .parent = parent,
         };
@@ -117,7 +117,19 @@ public:
     }
 
 private:
+    /// How a trace names `file`.
+    [[nodiscard]] std::string file_name(LLVMMetadataRef file) const {
+        unsigned length = 0;
+        const char* text = LLVMDIFileGetDirectory(file, &length);
+        std::string folder(text, length);
+        text = LLVMDIFileGetFilename(file, &length);
+        const std::string name(text, length);
+        const auto found = m_names.find({ std::move(folder), name });
+        return found != m_names.end() ? found->second : name;
+    }
+
     LLVMContextRef m_context;
+    const trace_names_t& m_names;
     std::vector<frame_t> m_frames;
     /// Each frame's index, by what it holds, since a line's calls at other columns are one frame.
     std::map<std::array<std::uint32_t, 4>, std::uint32_t> m_index;
@@ -397,7 +409,8 @@ void add_trace_table(LLVMModuleRef module) {
     LLVMSetLinkage(ctors, LLVMAppendingLinkage);
 }
 
-void fill_trace_table(LLVMModuleRef module, const std::string_view triple) {
+void fill_trace_table(LLVMModuleRef module, const std::string_view triple,
+                      const trace_names_t& names) {
     LLVMValueRef table = LLVMGetNamedGlobal(module, table_name);
     if (table == nullptr) {
         return;
@@ -408,7 +421,7 @@ void fill_trace_table(LLVMModuleRef module, const std::string_view triple) {
     LLVMTypeRef asm_type = LLVMFunctionType(LLVMVoidTypeInContext(context), nullptr, 0, 0);
     // What optimizing made keeps the frames too.
     keep_frames(module);
-    frames_t frames(context);
+    frames_t frames(context, names);
     LLVMBuilderRef builder = LLVMCreateBuilderInContext(context);
     for (LLVMValueRef function = LLVMGetFirstFunction(module); function != nullptr;
          function = LLVMGetNextFunction(function)) {

@@ -36,6 +36,24 @@ them while each was built. Newest first.
 - **`fb fmt` on a tuple's element that's indexed or called** (scpcb-x, 2026-12-25): it wrote
   `pair.1[0]` as `pair.1 [0]`, `pair.1(4)` as `pair.1 (4)`, and `{"a": 1}["a"]` as
   `{"a": 1} ["a"]`. They have no space now, as a name has none.
+- **No folder of the PC it was built on in a program** (scpcb-x, 2026-12-29, from a tester's crash
+  report): a package's files were named by where the package cache is, and a release's line tables
+  had the folder fb ran in and std's. `source_file_t::built_path()` is what the program names a
+  file, from driver.cpp's `built_path()`: `fbengine-1.9.2/render.fb` for a package's, `std/...`
+  for std's, and the program's own from its package's folder. Panics, traces, lambdas' and
+  Parallel Fors' names, and a failed Expect's place use it; messages, the LSP, and
+  `FB_PATHS=absolute`'s debug builds keep whole paths. A release's line tables have no folder; a
+  debug build's debug info has the real one, and `fill_trace_table()` maps its names for traces.
+  A prebuilt library's lambdas had its folder in their names too, in its .fbi and .fblib. On
+  macOS a release is stripped of its object files' paths after dsymutil. fb's libraries are
+  compiled with -fmacro-prefix-map (mbedtls' had the release PC's folder). `fb run` and `fb test`
+  tell a package's program its folder, `FUTUREBLITZ_PACKAGE`, so fbengine needn't write its .pak's
+  path into the game. Tests: cli-packages "a program names its packages' files and std's without
+  the folders of the PC it's built on" and "a prebuilt library's files name none of the folders of
+  the PC it's built on", codegen "a release build's line tables have no folder of the PC it's
+  built on", each failing on the old code, debugger "lldb finds a package's source and std's,
+  which panics name without their folders", and "fb run and fb test tell a package's program its
+  package's folder".
 
 ## 1.5.4
 

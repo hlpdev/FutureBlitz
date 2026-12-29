@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
-#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -47,11 +46,8 @@ struct codegen_options_t {
     /// emit_bitcode() gives it, which are linked into its module before it's optimized, each
     /// with the path of its .fblib, which an error names.
     std::vector<std::pair<std::string, std::string>> linked;
-    /// The paths panics name files by, in place of their sources' own: a library's build names
-    /// its modules by their paths in the program, so its binary is the same wherever it's built.
-    std::map<file_id_t, std::string> paths;
-    /// The folder the paths of the program's files are from, the one fb runs in, which debug
-    /// info gives a debugger to find them by.
+    /// The folder the paths of the program's files are from, the one fb runs in, which a debug
+    /// build's debug info gives a debugger to find them by. A release build has no folder in it.
     std::string folder;
     /// The libraries beside the executable, and the executable's file's name, which on Windows
     /// they take what they use from it by.

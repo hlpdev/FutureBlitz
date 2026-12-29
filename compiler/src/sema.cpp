@@ -27491,7 +27491,7 @@ private:
         const source_file_t& file = m_sources.get(span.file);
         const location_t at = file.location_of(span.begin, column_unit_t::CODEPOINT);
         m_analysis.expectations[id] = {
-            .place = std::format("{}:{}:{}", file.path(), at.line + 1, at.column + 1),
+            .place = std::format("{}:{}:{}", file.built_path(), at.line + 1, at.column + 1),
             .text = std::string(written),
         };
     }
@@ -30648,7 +30648,7 @@ private:
     [[nodiscard]] std::string lambda_name(const span_t span) const {
         const source_file_t& file = m_sources.get(span.file);
         const location_t location = file.location_of(span.begin, column_unit_t::CODEPOINT);
-        return std::format("Function at {}:{}:{}", file.path(), location.line + 1,
+        return std::format("Function at {}:{}:{}", file.built_path(), location.line + 1,
                            location.column + 1);
     }
 

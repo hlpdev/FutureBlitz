@@ -1,9 +1,15 @@
 #pragma once
 
 #include <llvm-c/Types.h>
+#include <map>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace fb {
+
+/// How traces name a file, by the folder and the name its debug info has for it.
+using trace_names_t = std::map<std::pair<std::string, std::string>, std::string>;
 
 /// Stack traces come from a table that every binary has, debug and release, which the runtime
 /// reads (docs/tooling.md, decision 9): before each call, a marker of where its code is, and for
@@ -22,7 +28,9 @@ void keep_frames(LLVMModuleRef module);
 /// Fills in the table that add_trace_table() gave `module`, once it's optimized, right before it
 /// becomes machine code for `triple`, so its calls are the ones the code has, each with the
 /// places debug info gives it. A call whose function has no debug info gets a marker too, which
-/// the runtime leaves out of a trace.
-void fill_trace_table(LLVMModuleRef module, std::string_view triple);
+/// the runtime leaves out of a trace. `names` has what traces name the files debug info names some
+/// other way, by its folder and its name for each: a debug build's, whose debug info says where
+/// they are on this PC.
+void fill_trace_table(LLVMModuleRef module, std::string_view triple, const trace_names_t& names);
 
 } // namespace fb

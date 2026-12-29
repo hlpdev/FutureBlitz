@@ -1,6 +1,7 @@
 #include "fb/codegen.hpp"
 #include "fb/driver.hpp"
 #include "fb/lower.hpp"
+#include "fb/toolchain.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
@@ -8,6 +9,7 @@
 #include <functional>
 #include <initializer_list>
 #include <map>
+#include <optional>
 #include <regex>
 #include <set>
 #include <string>
@@ -21,18 +23,18 @@
 namespace {
 
 /// The LLVM IR of main.fb's `text`, with the standard library and `files`, in a debug build,
-/// with `options` changed by `change`.
+/// with `options` changed by `change`, and with `library`, as the build of the package it names.
 std::string
 debug_ir(const std::string_view text, std::vector<fb::library_file_t> files = {},
-         const std::function<void(const fb::compilation_t&, fb::codegen_options_t&)>& change = {}) {
+         const std::function<void(fb::compilation_t&, fb::codegen_options_t&)>& change = {},
+         const std::optional<std::string>& library = std::nullopt) {
     std::vector<fb::library_file_t> all =
         fb::standard_library().value_or(std::vector<fb::library_file_t>{});
     all.insert(all.end(), files.begin(), files.end());
-    const fb::compilation_t compilation =
+    fb::compilation_t compilation =
         fb::compile("main.fb", std::string(text), std::move(all), fb::build_mode_t::DEBUG);
     INFO(text);
     REQUIRE_FALSE(compilation.diagnostics.has_errors());
-    const fb::mir_module_t module = fb::lower(compilation.ast, compilation.analysis);
     fb::codegen_options_t options{
         .mode = fb::build_mode_t::DEBUG,
         .target_triple = "x86_64-unknown-linux-gnu",
@@ -41,7 +43,19 @@ debug_ir(const std::string_view text, std::vector<fb::library_file_t> files = {}
         change(compilation, options);
     }
 
+    const fb::mir_module_t module = fb::lower(compilation.ast, compilation.analysis, library);
     return fb::emit_ir(module, compilation.sources, compilation.file, options).value_or("");
+}
+
+/// Names the file at `path` `name` in the program built from it.
+void name_built(fb::compilation_t& compilation, const std::string_view path,
+                const std::string_view name) {
+    for (std::size_t i = 0; i < compilation.sources.size(); ++i) {
+        const auto id = static_cast<fb::file_id_t>(i);
+        if (compilation.sources.get(id).path() == path) {
+            compilation.sources.name_built(id, std::string(name));
+        }
+    }
 }
 
 /// The body of the function whose LLVM name is `name`, its blocks and their code.
@@ -232,19 +246,56 @@ TEST_CASE("a library's file is named by its path in the program, from the folder
     // A library's build names its modules by their paths in the program, which a debugger finds
     // from the folder that path is from where the file is.
     const std::string ir = debug_ir(
-        "Import std.core\nImport \"./lib/tools\"\nPrint(\"{Triple(2)}\")\n",
+        "Import \"./lib/tools\"\nPublic Function Six(): Int => Triple(2)\n",
         { { .path = "lib/tools.fb", .text = "Public Function Triple(n: Int): Int => n * 3\n" } },
-        [](const fb::compilation_t& compilation, fb::codegen_options_t& options) {
+        [](fb::compilation_t& compilation, fb::codegen_options_t& options) {
             options.folder = "/work/game";
-            for (std::size_t i = 0; i < compilation.sources.size(); ++i) {
-                const auto id = static_cast<fb::file_id_t>(i);
-                if (compilation.sources.get(id).path() == "lib/tools.fb") {
-                    options.paths[id] = "tools.fb";
-                }
-            }
-        });
+            name_built(compilation, "lib/tools.fb", "tools.fb");
+        },
+        "game");
     CHECK(ir.contains("!DIFile(filename: \"tools.fb\", directory: \"/work/game/lib\")"));
     CHECK(ir.contains("!DIFile(filename: \"main.fb\", directory: \"/work/game\")"));
+}
+
+TEST_CASE("a debug build's debug info has where a file is, though its panics name it another way",
+          "[codegen][debug]") {
+    const std::string ir = debug_ir(
+        "Import \"./lib/tools\"\nLocal six = Half(12)\n",
+        {
+            {
+                .path = "lib/tools.fb",
+                .text = "Public Function Half(n: Int): Int\n    Assert(n > 0)\n    Return n / 2\n"
+                        "End Function\n",
+            },
+        },
+        [](fb::compilation_t& compilation, fb::codegen_options_t& options) {
+            options.folder = "/work/game";
+            name_built(compilation, "lib/tools.fb", "tools-1.0.0/tools.fb");
+        });
+    CHECK(ir.contains("!DIFile(filename: \"lib/tools.fb\", directory: \"/work/game\")"));
+    CHECK_FALSE(ir.contains("!DIFile(filename: \"tools-1.0.0/tools.fb\""));
+    CHECK(ir.contains("c\"tools-1.0.0/tools.fb\\00\""));
+}
+
+TEST_CASE("a release build's line tables have no folder of the PC it's built on",
+          "[codegen][debug]") {
+    std::vector<fb::library_file_t> files =
+        fb::standard_library().value_or(std::vector<fb::library_file_t>{});
+    const fb::compilation_t compilation =
+        fb::compile("main.fb", "Import std.core\nPrint(\"{Clamp(5, 1, 3)}\")\n", std::move(files),
+                    fb::build_mode_t::RELEASE);
+    REQUIRE_FALSE(compilation.diagnostics.has_errors());
+    const std::string ir = fb::emit_ir(fb::lower(compilation.ast, compilation.analysis),
+                                       compilation.sources, compilation.file,
+                                       {
+                                           .mode = fb::build_mode_t::RELEASE,
+                                           .target_triple = "x86_64-unknown-linux-gnu",
+                                           .folder = "/work/game",
+                                       })
+                               .value_or("");
+    CHECK(ir.contains("!DIFile(filename: \"main.fb\", directory: \"\")"));
+    CHECK_FALSE(ir.contains("/work/game"));
+    CHECK_FALSE(ir.contains(fb::toolchain().std.parent_path().generic_string()));
 }
 
 TEST_CASE("a Local a lambda captures is its value, in its Cell", "[codegen][debug]") {

@@ -1,3 +1,4 @@
+#include "../compiler/package_helpers.hpp"
 #include "fb/build_config.hpp"
 #include "fb/driver.hpp"
 #include "fb/process.hpp"
@@ -162,6 +163,63 @@ TEST_CASE("lldb steps through a debug build and shows its Locals as FutureBlitz 
     CHECK(after.contains(std::format("main.fb:{}", first + 1)));
     CHECK(after.contains(std::format("main.fb:{}", line_of("    Return \"shape"))));
     CHECK(after.contains("Describe"));
+#endif
+}
+
+TEST_CASE("lldb finds a package's source and std's, which panics name without their folders",
+          "[cli][debugger]") {
+#ifndef FB_TEST_LLDB
+    SKIP("there's no lldb here");
+#else
+    if (run_lldb({ "--batch", "-o", "script print('fb-python-' + str(6 * 7))" }).exit_code != 0) {
+        SKIP("lldb here doesn't start");
+    }
+
+    // The package is in the cache, as a registry's is.
+    const fb::testing::sandbox_t sandbox;
+    const std::string index = sandbox.registry();
+    sandbox.library("shapes", "shapes", "0.3.0", "",
+                    {
+                        {
+                            "area.fb",
+                            "Import std.core\n"
+                            "Public Function Side(side: Int32): Int32\n"
+                            "    // The package's own source.\n"
+                            "    Local clamped = Clamp(side, 1, 9)\n"
+                            "    Return clamped * side\n"
+                            "End Function\n",
+                        },
+                    });
+    sandbox.publish("shapes", index);
+    sandbox.write("game/project.toml",
+                  "[project]\nname = \"game\"\nversion = \"0.1.0\"\n\n"
+                  "[registries]\nlocal = { index = \"../registry/index\" }\n\n"
+                  "[dependencies]\nshapes = { version = \"0.3\", registry = \"local\" }\n");
+    sandbox.write("game/main.fb", "Import std.core\nImport shapes\nPrint(\"{Side(12)}\")\n");
+    std::filesystem::path executable = sandbox / "out/game";
+    executable += fb::executable_extension;
+    const std::array arguments{
+        std::string("build"),
+        fb::to_utf8(sandbox / "game"),
+        std::string("-o"),
+        fb::to_utf8(executable),
+    };
+    const std::expected<fb::process_result_t, std::string> built =
+        fb::run_process(FB_CLI, arguments);
+    REQUIRE(built);
+    INFO(built->output);
+    REQUIRE(built->exit_code == 0);
+
+    // A step into a Function shows its file, which lldb lists only where it finds it on disk.
+    sandbox.write("commands.lldb", "breakpoint set --file area.fb --line 4\n"
+                                   "source list --file area.fb --line 1\n"
+                                   "source list --file values.fb --line 40\n");
+    const fb::process_result_t shown = run_lldb(
+        { "--batch", "-s", fb::to_utf8(sandbox / "commands.lldb"), fb::to_utf8(executable) });
+    INFO(shown.output);
+    CHECK(shown.output.contains("// The package's own source."));
+    CHECK(shown.output.contains("at area.fb:4"));
+    CHECK(shown.output.contains("/// Expect(Clamp(15, 0, 10) == 10)"));
 #endif
 }
 

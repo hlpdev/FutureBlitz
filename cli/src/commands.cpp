@@ -611,10 +611,18 @@ std::string exited_with(const int code) {
 }
 
 /// Runs a program fb built for `fb run` or `fb test` in this terminal, which its environment tells
-/// it, so it needn't guess from where it is. See run_attached().
-std::expected<int, std::string> run_program(const std::filesystem::path& program,
+/// it, with its package's folder, if it has one, so it needn't guess from where it is, or have the
+/// folder in it. See run_attached().
+std::expected<int, std::string> run_program(const compilation_t& compilation,
+                                            const std::filesystem::path& program,
                                             const std::span<const std::string> arguments) {
-    const std::array environment{ std::pair<std::string, std::string>("FUTUREBLITZ_RUN", "1") };
+    std::vector<std::pair<std::string, std::string>> environment{ { "FUTUREBLITZ_RUN", "1" } };
+    if (compilation.package) {
+        std::error_code ignored;
+        environment.emplace_back("FUTUREBLITZ_PACKAGE", to_utf8(std::filesystem::absolute(
+                                                            compilation.package->root, ignored)));
+    }
+
     return run_attached(program, arguments, environment);
 }
 
@@ -646,7 +654,7 @@ int run(const console_t& console, const options_t& options, const compilation_t&
     report_built(console, options, compilation, report, start);
     console.status("Running", name);
     const std::expected<int, std::string> exit_code =
-        run_program(program, options.program_arguments);
+        run_program(compilation, program, options.program_arguments);
 
     // Cleaning up is best effort. A folder left in temp isn't worth an error.
     held.reset();
@@ -1042,14 +1050,15 @@ bool interrupted(const int code) {
 #endif
 }
 
-/// Runs a test executable, built for `mode`, until each of `tests`, by their indexes, is done,
-/// printing each one's result once a run of it ends. A test that panics ends the run, and fails;
-/// the next run has the rest, and in a debug build, the ones that finished in it too, whose leaks
-/// it didn't check. When a run ends with more than one test going and none to blame, the next
-/// runs them one at a time, on the main thread, so the next one that ends a run is the one.
-runs_t run_tests(const console_t& console, const std::filesystem::path& program,
-                 const build_mode_t mode, const std::vector<test_case_t>& tests,
-                 std::vector<test_result_t>& results) {
+/// Runs a test executable, `compilation`'s, built for `mode`, until each of `tests`, by their
+/// indexes, is done, printing each one's result once a run of it ends. A test that panics ends the
+/// run, and fails; the next run has the rest, and in a debug build, the ones that finished in it
+/// too, whose leaks it didn't check. When a run ends with more than one test going and none to
+/// blame, the next runs them one at a time, on the main thread, so the next one that ends a run is
+/// the one.
+runs_t run_tests(const console_t& console, const compilation_t& compilation,
+                 const std::filesystem::path& program, const build_mode_t mode,
+                 const std::vector<test_case_t>& tests, std::vector<test_result_t>& results) {
     runs_t runs;
     const auto fail_run = [&](const std::string& why) {
         if (!std::ranges::contains(runs.failures, why)) {
@@ -1081,7 +1090,7 @@ runs_t run_tests(const console_t& console, const std::filesystem::path& program,
         std::condition_variable over;
         std::optional<std::expected<int, std::string>> exited;
         std::thread running([&] {
-            std::expected<int, std::string> outcome = run_program(program, {});
+            std::expected<int, std::string> outcome = run_program(compilation, program, {});
             const std::scoped_lock lock(mutex);
             exited = std::move(outcome);
             over.notify_all();
@@ -1302,7 +1311,7 @@ int test_command(const options_t& options) {
     console.status("Running", count(tests.size(), "test"));
     const auto running = std::chrono::steady_clock::now();
     std::vector<test_result_t> results(tests.size());
-    const runs_t runs = run_tests(console, program, options.mode, tests, results);
+    const runs_t runs = run_tests(console, compilation, program, options.mode, tests, results);
     held.reset();
     remove_temporary(folder);
     if (runs.interrupted) {

@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace fb {
@@ -92,6 +93,16 @@ public:
         return m_path;
     }
 
+    /// How the program built from it names it, in panics and stack traces: path(), unless
+    /// name_built() gave it a name without the folders of the PC it's built on.
+    [[nodiscard]] const std::string& built_path() const {
+        return m_built_path.empty() ? m_path : m_built_path;
+    }
+
+    void name_built(std::string path) {
+        m_built_path = std::move(path);
+    }
+
     [[nodiscard]] std::string_view text() const {
         return m_text;
     }
@@ -126,6 +137,7 @@ public:
 private:
     file_id_t m_id;
     std::string m_path;
+    std::string m_built_path;
     std::string m_text;
     std::vector<std::uint32_t> m_line_starts;
     std::optional<line_origin_t> m_origin;
@@ -144,6 +156,9 @@ public:
     [[nodiscard]] std::expected<file_id_t, std::string> load(const std::filesystem::path& path);
     /// `id` must come from this manager.
     [[nodiscard]] const source_file_t& get(file_id_t id) const;
+
+    /// Names `id`'s file `path` in the program built from it. See source_file_t::built_path().
+    void name_built(file_id_t id, std::string path);
 
     /// Where a span's text is shown: in a file with an origin, the same text in the origin's
     /// file, and elsewhere the span itself.

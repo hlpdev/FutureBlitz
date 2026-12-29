@@ -2653,6 +2653,52 @@ TEST_CASE("fb run and fb test tell their program, and a program run directly isn
     CHECK(tested.output.contains("1 passed"));
 }
 
+TEST_CASE("fb run and fb test tell a package's program its package's folder", "[cli]") {
+    // So a program finds what its build made without the folder's path in it.
+    const std::string name = own_name("told_package");
+    const std::filesystem::path folder = std::filesystem::path(FB_TEST_OUTPUT) / name;
+    std::filesystem::remove_all(folder);
+    (void)write_source(name + "/project.toml", "[project]\nname = \"told\"\nversion = \"0.1.0\"\n");
+    (void)write_source(name + "/main.fb",
+                       "Import std.core\nImport std.os\n"
+                       "Print(\"told: {Env.Get(\"FUTUREBLITZ_PACKAGE\") ?? \"nothing\"}\")\n");
+    (void)write_source(name + "/told_tests.fb",
+                       "Import std.core\nImport std.io\nImport std.os\nImport std.test\n"
+                       "@Test\nFunction Told()\n"
+                       "    Local folder = Env.Get(\"FUTUREBLITZ_PACKAGE\")\n"
+                       "    Expect(folder != Null)\n"
+                       "    If folder != Null\n"
+                       "        Expect(File.Exists(Path(folder) / \"told_tests.fb\"))\n"
+                       "    End If\n"
+                       "End Function\n");
+    const std::string whole = fb::to_utf8(std::filesystem::weakly_canonical(folder));
+    for (const std::string_view mode : { "", "--release" }) {
+        std::vector<std::string> run{ "run", fb::to_utf8(folder), "--color", "never" };
+        std::vector<std::string> test{ "test", fb::to_utf8(folder), "--color", "never" };
+        if (!mode.empty()) {
+            run.emplace_back(mode);
+            test.emplace_back(mode);
+        }
+
+        const fb::process_result_t ran = fb_run(run);
+        INFO(ran.output);
+        CHECK(ran.exit_code == 0);
+        CHECK(ran.output.contains(std::format("told: {}\n", whole)));
+        const fb::process_result_t tested = fb_run(test);
+        INFO(tested.output);
+        CHECK(tested.exit_code == 0);
+        CHECK(tested.output.contains("1 passed"));
+    }
+
+    // A file that's no package's has none to tell.
+    const std::filesystem::path loose =
+        write_source(name + "_loose/loose.fb",
+                     "Import std.core\nImport std.os\n"
+                     "Print(\"told: {Env.Get(\"FUTUREBLITZ_PACKAGE\") ?? \"nothing\"}\")\n");
+    const fb::process_result_t none = fb_run({ "run", fb::to_utf8(loose), "--color", "never" });
+    CHECK(none.output.contains("told: nothing"));
+}
+
 TEST_CASE("what a program started and left running stays after fb run ends", "[cli]") {
     const std::filesystem::path folder = std::filesystem::path(FB_TEST_OUTPUT) / "left_running";
     std::filesystem::remove_all(folder);

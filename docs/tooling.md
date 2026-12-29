@@ -282,6 +282,13 @@ release has every file, signed installers, and the tap's formula at its version.
   its file, and its line, and those of the calls it's inlined into; the runtime walks the stack
   with the platform's unwinder, which gives each frame's function, and finds each frame's call in
   the table, in a beside library's frames too.
+- Each source file has two names: path(), which messages show and an editor opens, and
+  built_path(), which panics, traces, lambdas' names, and a release's line tables have, with no
+  folder of the PC it's built on (driver.cpp's built_path()). A debug build's debug info keeps
+  path(), so stepping into a package's or std's source works, and the trace table maps it to
+  built_path(). On macOS a release is stripped of its object files' paths once dsymutil has read
+  them, and fb's own C and C++ libraries are compiled with -fmacro-prefix-map, so their
+  `__FILE__`s have no folder either.
 - VS Code debugs through CodeLLDB on every OS; a Python script fb ships, which the extension
   loads, shows Strings, arrays, Maps, nullables, and Classes as their values, not their bytes.
 
@@ -427,7 +434,9 @@ dozen files.
   matchers: `$fb` for diagnostic_render.cpp's `path:line:col: error[code]: message` and warnings,
   `$fb-note` for its notes, and `$fb-runtime` for what a program or its tests print with a place: `panic: ... at path:line:col`, `uncaught
   Type[: message] at`, `expect failed: ... at`, `failed[: message] at` (Fail), and `threw
-  Type[: message] at`. fb's diagnostics count columns in code points, and with `FB_COLUMNS=utf-16`
+  Type[: message] at`. A panic in a package from the cache is named `fbengine-1.9.2/render.fb`,
+  which isn't a file of the workspace's, so only `FB_PATHS=absolute` makes it one to open. fb's
+  diagnostics count columns in code points, and with `FB_COLUMNS=utf-16`
   in UTF-16 code units, as VS Code does, which the tasks set; a running program's places, which
   the compiler writes in, still count code points, so one after a character outside the BMP on
   its line is a column left per such character. Without fb, a task says why. FutureBlitz: Run, Debug, and Run Tests do the open file's package, or the file.
@@ -538,7 +547,10 @@ The style, std's own (settled with the user 2026-10-29), which `fb fmt` enforces
   fb sets it for nothing else it starts, but it's inherited as any variable is, so a build step
   has it when an fb that a program under `fb run` started runs that step. An executable run
   directly doesn't have it, and neither does one VS Code debugs: F5 runs it through CodeLLDB,
-  not `fb run`, with what a launch configuration's `env` gives it.
+  not `fb run`, with what a launch configuration's `env` gives it. A package's program has its
+  package's folder with it, as `FUTUREBLITZ_PACKAGE`: `fb run --release`'s executable is in a
+  temporary folder, and a path to what the build made, as fbengine's .pak in build/, would
+  otherwise have to be in the program, with the folders of the PC it was built on.
 - `fb test` runs the tests in parallel in one process, and starts it again after a test that
   panics, running the rest, and in a debug build the ones that finished in that run too, whose
   leaks it didn't check; filters by name, a summary, and leaks reported per test. What a test's

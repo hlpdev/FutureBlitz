@@ -4,6 +4,7 @@
 #include "../compiler/package_helpers.hpp"
 #include "../compiler/registry_server.hpp"
 #include "fb/process.hpp"
+#include "fb/toolchain.hpp"
 #include "fb/utf8.hpp"
 
 #include <algorithm>
@@ -12,10 +13,14 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -57,6 +62,89 @@ void check_usage(const std::vector<std::string>& arguments, const std::string_vi
     INFO(result.output);
     CHECK(result.exit_code == 2);
     CHECK(result.output.contains(message));
+}
+
+/// `text` in lower case with '/'s, as a folder's name is looked for however it's written.
+std::string plain(std::string text) {
+    std::ranges::transform(text, text.begin(), [](const char c) {
+        if (c == '\\') {
+            return '/';
+        }
+
+        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    });
+    return text;
+}
+
+std::string bytes_of(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    REQUIRE(file);
+    return { std::istreambuf_iterator<char>(file), {} };
+}
+
+/// The text of the libraries every program links, in a debug build of fb, whose own debug info
+/// names their sources, in the folder std is in. A release build's names none.
+std::string linked_text() {
+    std::string text;
+#ifndef NDEBUG
+    for (const auto& entry : std::filesystem::directory_iterator(fb::toolchain().libraries)) {
+        if (entry.path().extension() == ".a") {
+            text += plain(bytes_of(entry.path()));
+        }
+    }
+#endif
+    return text;
+}
+
+/// The strings in the file at `path`, but for those of the libraries it links, that name a
+/// folder of this PC a build uses: the temporary folder's, which a test's sandbox and the link's
+/// own files are in, std's, or the toolchain's libraries'.
+std::vector<std::string> folders_named(const std::filesystem::path& path) {
+    std::error_code ignored;
+    const std::filesystem::path temporary =
+        std::filesystem::weakly_canonical(std::filesystem::temp_directory_path(ignored), ignored);
+    const std::vector<std::filesystem::path> folders{
+        temporary / "futureblitz",
+        std::filesystem::temp_directory_path(ignored) / "futureblitz",
+        fb::toolchain().std.parent_path(),
+        fb::toolchain().libraries,
+    };
+    const std::string program = plain(bytes_of(path));
+    const std::string linked = linked_text();
+    std::vector<std::string> found;
+    for (const std::filesystem::path& folder : folders) {
+        const std::string name = plain(fb::to_utf8(folder));
+        for (std::size_t at = program.find(name); at != std::string::npos;
+             at = program.find(name, at + 1)) {
+            const auto is_text = [](const char c) { return c >= ' ' && c <= '~'; };
+            std::size_t begin = at;
+            while (begin > 0 && is_text(program[begin - 1])) {
+                --begin;
+            }
+
+            std::size_t end = at;
+            while (end < program.size() && is_text(program[end])) {
+                ++end;
+            }
+
+            std::string text = program.substr(begin, end - begin);
+            if (!linked.contains(text)) {
+                found.push_back(std::move(text));
+            }
+        }
+    }
+
+    return found;
+}
+
+void check_no_folders(const std::filesystem::path& path) {
+    INFO(fb::to_utf8(path));
+    const std::vector<std::string> found = folders_named(path);
+    for (const std::string& text : found) {
+        UNSCOPED_INFO(text);
+    }
+
+    CHECK(found.empty());
 }
 
 } // namespace
@@ -722,4 +810,162 @@ TEST_CASE("fb login doesn't wait for the browser it opens", "[cli-packages]") {
     CHECK(took < std::chrono::seconds(5));
     // The browser's done before its folder goes.
     std::this_thread::sleep_until(started + std::chrono::seconds(7));
+}
+
+TEST_CASE(
+    "a program names its packages' files and std's without the folders of the PC it's built on",
+    "[cli-packages]") {
+    // found-by-projects: a release of scpcb-x named thousands of files by where the package cache
+    // is, the user's folder among them, and showed them in panics and stack traces.
+    const fb::testing::sandbox_t sandbox;
+    const std::string index = fb::to_utf8(sandbox / "registry/index");
+    (void)sandbox.registry();
+    // One package from a registry, in the cache, and one in a folder beside the program's.
+    sandbox.library("shapes", "shapes", "0.3.0", "",
+                    {
+                        {
+                            "area.fb",
+                            "Public Function Side(sides: Int32[], at: Int32): Int32\n"
+                            "    Local pick = Function(i: Int32) => sides[i]\n"
+                            "    Return pick(at)\n"
+                            "End Function\n",
+                        },
+                    });
+    const fb::process_result_t published =
+        fb_run({ "publish", fb::to_utf8(sandbox / "shapes"), "--registry", index });
+    INFO(published.output);
+    REQUIRE(published.exit_code == 0);
+    sandbox.library("walls", "walls", "0.4.0", "",
+                    {
+                        {
+                            "hall.fb",
+                            "Public Function Wall(height: Int32): Int32\n"
+                            "    Assert(height > 0, \"a wall has a height\")\n"
+                            "    Return height * 2\n"
+                            "End Function\n",
+                        },
+                    });
+    sandbox.write("game/project.toml",
+                  "[project]\nname = \"game\"\nversion = \"0.1.0\"\nmain = \"app/main.fb\"\n\n"
+                  "[registries]\nlocal = { index = \"../registry/index\" }\n\n"
+                  "[dependencies]\n"
+                  "shapes = { version = \"0.3\", registry = \"local\" }\n"
+                  "walls = { path = \"../walls\" }\n");
+    sandbox.write("game/app/main.fb",
+                  "Import std.core\n"
+                  "Import std.io\n"
+                  "Import std.os\n"
+                  "Import std.text\n"
+                  "Import shapes\n"
+                  "Import walls\n"
+                  "Local what = Env.Get(\"BREAKS\") ?? \"\"\n"
+                  "If what == \"shapes\" Then Print(\"{Side([1, 2], 5)}\")\n"
+                  "If what == \"walls\" Then Print(\"{Wall(what.Length - 5)}\")\n"
+                  "If what == \"std\" Then Print(Try File.ReadText(\"nowhere.txt\"))\n"
+                  "Local own = Function() => Panic(\"our own\")\n"
+                  "If what == \"own\" Then own()\n"
+                  "Print(\"nothing broke\")\n");
+
+    // What each way to break prints: where it broke, and that in its trace.
+    const auto check_names = [&](const std::filesystem::path& program, const std::string_view own) {
+        for (const auto& [what, file] : std::vector<std::pair<std::string, std::string>>{
+                 { "shapes", "shapes-0.3.0/area.fb" },
+                 { "walls", "walls-0.4.0/hall.fb" },
+                 { "std", "std/io/request.fb" },
+                 { "own", std::string(own) },
+             }) {
+            const std::vector<std::pair<std::string, std::string>> breaks{ { "BREAKS", what } };
+            const std::expected<fb::process_result_t, std::string> ran =
+                fb::run_process(program, {}, std::string_view(), breaks);
+            REQUIRE(ran);
+            INFO(ran->output);
+            CHECK(ran->exit_code != 0);
+            CHECK(ran->output.contains(std::format(" at {}:", file)));
+            CHECK(ran->output.contains(std::format(" ({}:", file)));
+            CHECK_FALSE(plain(ran->output).contains(plain(fb::to_utf8(sandbox.folder()))));
+        }
+    };
+    const auto build = [&](const std::string& name, std::vector<std::string> options) {
+        std::filesystem::path program = sandbox / name;
+        program += fb::executable_extension;
+        options.insert(options.begin(), "build");
+        options.insert(options.end(), { "-o", fb::to_utf8(program) });
+        const fb::process_result_t built = fb_run(options);
+        INFO(built.output);
+        REQUIRE(built.exit_code == 0);
+        return program;
+    };
+
+    // Its own files are named from its folder in a release, whatever folder it's built from, and
+    // though an editor asks for whole paths.
+    {
+        const working_folder_t in_game(sandbox / "game");
+        const std::filesystem::path release = build("out/release", { "--release" });
+        check_names(release, "app/main.fb");
+        check_no_folders(release);
+        check_names(build("out/debug", {}), "app/main.fb");
+    }
+
+    {
+        const working_folder_t in_sandbox(sandbox.folder());
+        const fb::testing::environment_t absolute("FB_PATHS", "absolute");
+        const std::filesystem::path release = build("out/again", { "game", "--release" });
+        check_names(release, "app/main.fb");
+        check_no_folders(release);
+    }
+
+    // A debug build an editor asks for whole paths has them, which it opens.
+    const working_folder_t in_game(sandbox / "game");
+    const fb::testing::environment_t absolute("FB_PATHS", "absolute");
+    const fb::testing::environment_t breaks("BREAKS", "shapes");
+    const fb::process_result_t ran = fb_run({ "run" });
+    INFO(ran.output);
+    CHECK(ran.exit_code != 0);
+    CHECK(plain(ran.output).contains(plain(fb::to_utf8(sandbox / "home/cache/packages/"))));
+    CHECK(ran.output.contains("/shapes-0.3.0/area.fb:2:"));
+}
+
+TEST_CASE("a prebuilt library's files name none of the folders of the PC it's built on",
+          "[cli-packages]") {
+    const fb::testing::sandbox_t sandbox;
+    sandbox.library("shapes", "shapes", "0.3.0", "",
+                    {
+                        {
+                            "area.fb",
+                            "Import std.core\n"
+                            "Public Function Side(sides: Int32[], at: Int32): Int32\n"
+                            "    Local pick = Function(i: Int32) => sides[i]\n"
+                            "    Return pick(at)\n"
+                            "End Function\n"
+                            "Public Function Each<T>(items: T[], do: Func(T))\n"
+                            "    Local twice = Function(item: T)\n"
+                            "        do(item)\n"
+                            "        do(item)\n"
+                            "    End Function\n"
+                            "    For item In items\n"
+                            "        twice(item)\n"
+                            "    End For\n"
+                            "End Function\n",
+                        },
+                    });
+    for (const std::string_view mode : { "--debug", "--release" }) {
+        std::vector<std::string> arguments{ "build", fb::to_utf8(sandbox / "shapes") };
+        if (mode == "--release") {
+            arguments.emplace_back(mode);
+        }
+
+        const fb::process_result_t built = fb_run(arguments);
+        INFO(built.output);
+        REQUIRE(built.exit_code == 0);
+        std::size_t files = 0;
+        for (const auto& entry :
+             std::filesystem::recursive_directory_iterator(sandbox / "shapes/build")) {
+            if (entry.is_regular_file()) {
+                ++files;
+                check_no_folders(entry.path());
+            }
+        }
+
+        CHECK(files >= 2);
+    }
 }

@@ -115,6 +115,16 @@ A call to a throwing function must be inside a `Try` block or prefixed with `Try
   one's message shows.
 - A panic prints `panic: <message> at <file>:<line>:<column>`, then its stack trace, and exits
   with code 101, so tests and tools can tell it from a normal exit.
+- A program may run on another PC, so it names its files without the folders of the one it was
+  built on: std's as `std/core/error.fb`; a dependency's by its package, its version, and its
+  path from the package's folder, as `physics-1.2.0/shapes.fb`; a prebuilt library's own by its
+  package and its path in it, as `physics/shapes.fb`; and the program's own by their paths from
+  its package's folder, or without a project.toml, from its main file's. A lambda, a Parallel
+  For, and a failed `Expect` say where they are the same way.
+- A debug build runs where it's built, so it names its package's own files as the compiler's
+  messages do, from the folder fb runs in, or else by their whole paths, and the same for a path
+  dependency's under that folder. With `FB_PATHS=absolute`, it names every file but std's by its
+  whole path, for an editor to open.
 - `@PanicsAtCaller` on a Function, Method, Operator, New, or Property makes every panic in its
   code report where it's called, as Rust's `#[track_caller]` does, so misuse points at the
   program's line: popping an empty Stack panics where `Pop` is called. A call of another
@@ -158,7 +168,10 @@ panic: index 5 is out of range for 3 elements at app.fb:12:17
   caller out of the trace.
 - Debug builds have full debug info, DWARF and on Windows CodeView too, so a debugger stops at
   lines and shows the Locals, each in the block it's declared in; release builds have the line
-  tables. On macOS a build's debug info is in the .dSYM beside it. tools/lldb/futureblitz.py,
+  tables. A debug build's debug info has where each file is on this PC, which a debugger opens
+  it by, whatever name panics have for it. A `--release` build has no folder of the PC it was
+  built on: its line tables name files as panics do. On macOS a build's debug info is in the
+  .dSYM beside it. tools/lldb/futureblitz.py,
   which VS Code's debugger loads, shows a String, an array, a Map, a `T?`, and an object as its
   value.
 

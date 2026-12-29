@@ -432,12 +432,6 @@ bool reach_through(LLVMBuilderRef builder, LLVMValueRef global,
     return true;
 }
 
-/// The path a file is named by: the options' own for it, or its source's.
-std::string path_of(const codegen_options_t& options, const source_file_t& file) {
-    const auto found = options.paths.find(file.id());
-    return found != options.paths.end() ? found->second : file.path();
-}
-
 /// Turns a MIR module into an LLVM module. Build it once, then print its IR or write an object
 /// file.
 class codegen_t {
@@ -451,8 +445,8 @@ public:
                                  ? std::string(build_config::target_triple)
                                  : options.target_triple)),
           m_integers(c_integers_of(m_triple)), m_main_file(main.id()),
-          m_context(LLVMContextCreate()), m_module(LLVMModuleCreateWithNameInContext(
-                                              path_of(options, main).c_str(), m_context.get())),
+          m_context(LLVMContextCreate()),
+          m_module(LLVMModuleCreateWithNameInContext(main.built_path().c_str(), m_context.get())),
           m_builder(LLVMCreateBuilderInContext(m_context.get())) {}
 
     /// Builds the module, verifies it, and optimizes it in release builds.
@@ -535,7 +529,7 @@ public:
 
     /// Writes the object file, with the trace table filled in for the code it has.
     [[nodiscard]] std::expected<void, std::string> write_object(const std::filesystem::path& path) {
-        fill_trace_table(m_module.get(), m_triple);
+        fill_trace_table(m_module.get(), m_triple, m_trace_names);
         std::string name = path.string();
         char* error = nullptr;
         if (LLVMTargetMachineEmitToFile(m_machine.get(), m_module.get(), name.data(),
@@ -2997,7 +2991,7 @@ private:
         const source_file_t& file = m_sources.get(span.file);
         const location_t start = file.location_of(span.begin, column_unit_t::CODEPOINT);
         std::array<LLVMValueRef, 3> fields{
-            c_string(path_of(m_options, file)),
+            c_string(file.built_path()),
             LLVMConstInt(m_i32, start.line + 1, 0),
             LLVMConstInt(m_i32, start.column + 1, 0),
         };
@@ -3023,6 +3017,8 @@ private:
     std::map<file_id_t, debug_unit_t> m_units;
     /// Each file's debug info, by the file.
     std::unordered_map<file_id_t, LLVMMetadataRef> m_debug_files;
+    /// How traces name the files that debug info names another way.
+    trace_names_t m_trace_names;
     /// Each type's debug info, made the first time a variable needs it: a String's, a Class's,
     /// and a T[]'s are its name for a pointer to its object.
     std::unordered_map<type_id_t, LLVMMetadataRef> m_debug_types;
@@ -3075,19 +3071,30 @@ private:
         (void)unit(m_main_file);
     }
 
+    /// The path debug info names a file by. A debug build's program has where it is on disk, as
+    /// messages do, so a debugger opens it. A release build, which may go to other PCs, names it
+    /// as panics do, and so does a library's, which is the same wherever it's built.
+    [[nodiscard]] const std::string& debug_path(const source_file_t& file) const {
+        return full_debug_info() && !m_mir.library ? file.path() : file.built_path();
+    }
+
     /// The folder a file's path is from, which a debugger finds it by: std's own folder's for
-    /// std's files; for a file that panics name by its path in the program, as a library's build
-    /// names its modules, the folder that path is from where the file is on disk; and the folder
-    /// fb runs in for the others. An absolute path needs none.
+    /// std's files; for a file that a library's build names by its path in the program, the
+    /// folder that path is from where the file is on disk; and the folder fb runs in for the
+    /// others. An absolute path needs none, and a release build has none, nor has a library's
+    /// that was given none, a prebuilt one's.
     [[nodiscard]] std::string folder_of(const source_file_t& file) const {
-        const std::string path = path_of(m_options, file);
+        std::string folder = m_options.folder;
+        if (!full_debug_info() || (m_mir.library && folder.empty())) {
+            return {};
+        }
+
+        const std::string& path = debug_path(file);
         if (path.starts_with("std/")) {
             return toolchain().std.parent_path().generic_string();
         }
 
-        std::string folder = m_options.folder;
         std::ranges::replace(folder, '\\', '/');
-        // A build with no folder, as a prebuilt library's is, is the same wherever it's made.
         if (path != file.path() && !folder.empty()) {
             std::string disk = file.path();
             std::ranges::replace(disk, '\\', '/');
@@ -3109,12 +3116,21 @@ private:
             return found->second;
         }
 
-        const std::string path = path_of(m_options, m_sources.get(id));
-        const std::string folder = folder_of(m_sources.get(id));
-        LLVMMetadataRef file = LLVMDIBuilderCreateFile(unit(m_main_file).builder.get(), path.data(),
-                                                       path.size(), folder.data(), folder.size());
+        LLVMMetadataRef file = make_debug_file(unit(m_main_file).builder.get(), id);
         m_debug_files.emplace(id, file);
         return file;
+    }
+
+    LLVMMetadataRef make_debug_file(LLVMDIBuilderRef builder, const file_id_t id) {
+        const source_file_t& source = m_sources.get(id);
+        const std::string& path = debug_path(source);
+        const std::string folder = folder_of(source);
+        if (path != source.built_path()) {
+            m_trace_names.insert_or_assign({ folder, path }, source.built_path());
+        }
+
+        return LLVMDIBuilderCreateFile(builder, path.data(), path.size(), folder.data(),
+                                       folder.size());
     }
 
     debug_unit_t& unit(const file_id_t id) {
@@ -3125,10 +3141,7 @@ private:
         }
 
         made.builder.reset(LLVMCreateDIBuilder(m_module.get()));
-        const std::string path = path_of(m_options, m_sources.get(id));
-        const std::string folder = folder_of(m_sources.get(id));
-        made.file = LLVMDIBuilderCreateFile(made.builder.get(), path.data(), path.size(),
-                                            folder.data(), folder.size());
+        made.file = make_debug_file(made.builder.get(), id);
         m_debug_files.emplace(id, made.file);
         constexpr std::string_view producer = "FutureBlitz";
         made.unit = LLVMDIBuilderCreateCompileUnit(
@@ -6438,7 +6451,7 @@ emit_beside_object(const beside_binary_t& binary, const codegen_options_t& optio
         return std::unexpected(optimized.error());
     }
 
-    fill_trace_table(module.get(), triple);
+    fill_trace_table(module.get(), triple, {});
     std::string name = path.string();
     if (LLVMTargetMachineEmitToFile(machine.get(), module.get(), name.data(), LLVMObjectFile,
                                     &error) != 0) {
