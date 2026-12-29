@@ -64,6 +64,15 @@ them while each was built. Newest first.
   "panic_equality_shrinks", and cli-packages "a program names its packages' files and std's
   without the folders of the PC it's built on", which now compares and shows arrays and has a
   build step in the program and in a dependency, both failing on the old code.
+- **A release's stack trace named another call** (the test above on macOS arm64, 2026-12-29): LLVM
+  makes one of two calls that end the same way, so a function inlined at three lines had its panic
+  shown in std/text/humanize.fb, which had no part in it, on every target, and of two functions
+  with the same body, on macOS, the one's trace was the other's. keep_frames() makes every call a
+  trace can name `nomerge`, before optimizing and after it. After optimizing, every call in the
+  programs looked at keeps its line but a coroutine's own setting up and freeing, which never had
+  one. scpcb-x's release exe grows by 1.7% (29.4 to 29.9 MB), the test programs by 0.1% at most.
+  Test: cli "a release's stack trace names the call that was made, not another alike it", failing
+  on the old code on Windows.
 
 ## 1.5.4
 

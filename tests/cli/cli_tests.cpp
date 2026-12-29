@@ -4149,6 +4149,71 @@ TEST_CASE("fb test's stack traces end at the test, and call a Global's initializ
     CHECK(set.output.contains(std::format("    at top-level code ({}:8)\n", full(global))));
 }
 
+TEST_CASE("a release's stack trace names the call that was made, not another alike it", "[cli]") {
+    // Each is inlined, and ends the program as another does, which LLVM would make one call of:
+    // Show at three lines, and Near and Far, whose bodies are the same.
+    const std::filesystem::path source =
+        write_source("traces/alike.fb", "Import std.core\n"
+                                        "Import std.os\n"
+                                        "\n"
+                                        "Global values = [1, 2]\n"
+                                        "\n"
+                                        "Function Show(at: Int)\n"
+                                        "    Print(values[at])\n"
+                                        "End Function\n"
+                                        "\n"
+                                        "Function Near(at: Int): Int\n"
+                                        "    Return values[at]\n"
+                                        "End Function\n"
+                                        "\n"
+                                        "Function Far(at: Int): Int\n"
+                                        "    Return values[at]\n"
+                                        "End Function\n"
+                                        "\n"
+                                        "Local what = Env.Get(\"BREAKS\") ?? \"\"\n"
+                                        "If what == \"first\"\n"
+                                        "    Print(\"one\")\n"
+                                        "    Show(9)\n"
+                                        "ElseIf what == \"second\"\n"
+                                        "    Print(\"two\")\n"
+                                        "    Show(9)\n"
+                                        "ElseIf what == \"third\"\n"
+                                        "    Print(\"one\")\n"
+                                        "    Show(9)\n"
+                                        "End If\n"
+                                        "If what == \"near\" Then Print(\"{Near(9)}\")\n"
+                                        "If what == \"far\" Then Print(\"{Far(9)}\")\n");
+    std::filesystem::path program = source.parent_path() / "alike";
+    program += fb::executable_extension;
+    const fb::process_result_t built =
+        fb_run({ "build", "--release", fb::to_utf8(source), "-o", fb::to_utf8(program) });
+    INFO(built.output);
+    REQUIRE(built.exit_code == 0);
+    struct break_t {
+        std::string what;
+        std::string_view function;
+        int at;
+        int called;
+    };
+    for (const break_t& each : std::initializer_list<break_t>{
+             { .what = "first", .function = "Show", .at = 7, .called = 21 },
+             { .what = "second", .function = "Show", .at = 7, .called = 24 },
+             { .what = "third", .function = "Show", .at = 7, .called = 27 },
+             { .what = "near", .function = "Near", .at = 11, .called = 29 },
+             { .what = "far", .function = "Far", .at = 15, .called = 30 },
+         }) {
+        const std::vector<std::pair<std::string, std::string>> breaks{ { "BREAKS", each.what } };
+        const std::expected<fb::process_result_t, std::string> ran =
+            fb::run_process(program, {}, std::string_view(), breaks);
+        REQUIRE(ran);
+        INFO(ran->output);
+        CHECK(ran->exit_code == 101);
+        CHECK(ran->output.contains(std::format("    at {} (alike.fb:{})\n"
+                                               "    at top-level code (alike.fb:{})\n",
+                                               each.function, each.at, each.called)));
+    }
+}
+
 TEST_CASE("a build step ends when fb does, however fb ends, and the next build runs at once",
           "[cli]") {
     // The step counts in beats.txt every 20 ms for good, until something ends it.

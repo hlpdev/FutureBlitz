@@ -222,6 +222,23 @@ bool has_must_tail_call(LLVMValueRef function) {
     return false;
 }
 
+/// Keeps each of `function`'s calls that a trace can name apart from any other alike it. Two that
+/// end a program the same way, as one function inlined at two lines, would share one call, and
+/// the trace would name one of them for both.
+void keep_calls_apart(LLVMValueRef function, LLVMAttributeRef no_merge) {
+    for (LLVMBasicBlockRef block = LLVMGetFirstBasicBlock(function); block != nullptr;
+         block = LLVMGetNextBasicBlock(block)) {
+        for (LLVMValueRef instruction = LLVMGetFirstInstruction(block); instruction != nullptr;
+             instruction = LLVMGetNextInstruction(instruction)) {
+            if (is_traced_call(instruction)) {
+                LLVMAddCallSiteAttribute(
+                    instruction, static_cast<LLVMAttributeIndex>(LLVMAttributeFunctionIndex),
+                    no_merge);
+            }
+        }
+    }
+}
+
 /// The table's start and end: on Windows, entries in the sections around the markers'; on the
 /// others, the symbols the linker gives the markers' section.
 std::array<LLVMValueRef, 2> bounds(LLVMModuleRef module, const format_t format) {
@@ -341,6 +358,9 @@ void keep_frames(LLVMModuleRef module) {
     LLVMAttributeRef framed = LLVMCreateStringAttribute(
         context, frame_pointer.data(), static_cast<unsigned>(frame_pointer.size()), non_leaf.data(),
         static_cast<unsigned>(non_leaf.size()));
+    constexpr std::string_view nomerge = "nomerge";
+    LLVMAttributeRef no_merge = LLVMCreateEnumAttribute(
+        context, LLVMGetEnumAttributeKindForName(nomerge.data(), nomerge.size()), 0);
     const char* triple = LLVMGetTarget(module);
     const bool apple = triple != nullptr && std::string_view(triple).contains("apple");
     const auto at_function = static_cast<LLVMAttributeIndex>(LLVMAttributeFunctionIndex);
@@ -357,6 +377,8 @@ void keep_frames(LLVMModuleRef module) {
         if (!has_must_tail_call(function)) {
             LLVMAddAttributeAtIndex(function, at_function, stays);
         }
+
+        keep_calls_apart(function, no_merge);
     }
 }
 

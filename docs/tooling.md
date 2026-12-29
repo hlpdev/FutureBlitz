@@ -281,7 +281,8 @@ release has every file, signed installers, and the tap's formula at its version.
   compiler writes a table into every binary of where each call is, with its function's FB name,
   its file, and its line, and those of the calls it's inlined into; the runtime walks the stack
   with the platform's unwinder, which gives each frame's function, and finds each frame's call in
-  the table, in a beside library's frames too.
+  the table, in a beside library's frames too. Each call is LLVM's `nomerge`, before optimizing
+  and after it, so two alike stay two, each with its own line.
 - Each source file has two names: path(), which messages show and an editor opens, and
   built_path(), which panics, traces, lambdas' names, and a release's line tables have, with no
   folder of the PC it's built on (driver.cpp's built_path()). A debug build's debug info keeps

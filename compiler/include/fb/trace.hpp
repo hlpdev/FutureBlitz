@@ -20,9 +20,9 @@ void add_trace_table(LLVMModuleRef module);
 
 /// Has every function `module` defines keep its frame, which a trace names: unwind tables for any
 /// of its code, no tail call, which would take its caller out, as Go makes none, and on Apple's
-/// targets the frame pointer their ABI has a function that calls keep. It's before
-/// optimizing, whose tail-call elimination reads it too, and again before fill_trace_table() for
-/// what optimizing made.
+/// targets the frame pointer their ABI has a function that calls keep. Each of its calls is kept
+/// apart from any other alike it, too, so a trace names the one that was made. It's before
+/// optimizing, which reads both, and again before fill_trace_table() for what optimizing made.
 void keep_frames(LLVMModuleRef module);
 
 /// Fills in the table that add_trace_table() gave `module`, once it's optimized, right before it
