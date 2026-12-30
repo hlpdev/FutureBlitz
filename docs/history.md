@@ -3,7 +3,10 @@
 What each milestone and step added, by name, and each review's fixes, as CLAUDE.md kept
 them while each was built. Newest first.
 
-## After 1.5.4
+## 1.5.5
+
+A Windows program's icon, stack traces that name the call that was made, and programs without the
+folders of the PC they were built on (2026-12-30).
 
 - **An executable's icon** (scpcb-x's ask of 2026-11-16, the user's yes 2026-12-24): `icon =
   "art/game.ico"` in [project] is the Windows executable's icon. `icon_resources()` (icon.cpp)
