@@ -1,5 +1,5 @@
-// A release build merges a call written on three lines into one, which then has no line of its
-// own: its function, Pick, is still in the trace, without a line.
+// A call written on three lines isn't merged into one by a release build, so the trace has the
+// line of the one that was made: the first, as the input's one character.
 
 Import std.core
 

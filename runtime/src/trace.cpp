@@ -201,8 +201,8 @@ void write_trace(const captured_stack_t& stack, std::FILE* stream) {
             continue;
         }
 
-        // A place of code the compiler makes has no name. One whose line isn't known, as when
-        // a release build merges calls on several lines, is shown without it.
+        // A place of code the compiler makes has no name. One whose line isn't known, as a call's
+        // that sets up a coroutine, is shown without it.
         const fb_trace_t& table = *marker->table;
         for (std::uint32_t at = marker->frame; at != no_frame; at = table.frames[at].parent) {
             const fb_trace_frame_t& place = table.frames[at];
