@@ -1,3 +1,8 @@
+# Programs link it, so it's built for the oldest macOS they run on.
+if(APPLE)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET ${FB_MACOS_MINIMUM})
+endif()
+
 file(GLOB_RECURSE FB_RUNTIME_SOURCES CONFIGURE_DEPENDS src/*.cpp)
 # The parts over bundled C libraries are archives of their own.
 set(FB_RUNTIME_PARTS io dns os net crypto crypto_pem xxhash blake3 argon2 bcrypt ed25519 db bigint

@@ -1,4 +1,13 @@
 cmake_minimum_required(VERSION 3.28)
+
+# The oldest macOS a program runs on, which the runtime and std's bundled libraries are built
+# for, and links say: 13.3's C++ library is the first with std::to_chars for floats, which
+# Format writes them with. fb itself needs 15, as Homebrew's LLVM does, which it's built with.
+set(FB_MACOS_MINIMUM 13.3)
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
+  set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0 CACHE STRING "The oldest macOS fb itself runs on")
+endif()
+
 project(FutureBlitz VERSION 1.5.5 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)

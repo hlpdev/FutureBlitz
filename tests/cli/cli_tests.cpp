@@ -26,6 +26,8 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <ranges>
+#include <set>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -633,6 +635,77 @@ TEST_CASE("a program's FB_VERSION is the version fb --version says", "[cli]") {
     CHECK(run.exit_code == 0);
     CHECK(run.output.contains(std::format("{} {} {} {} {}\n", said, major, minor, patch,
                                           (major * 1000000) + (minor * 1000) + patch)));
+}
+
+TEST_CASE("on macOS a program, and what it links, is for the oldest macOS programs run on",
+          "[cli]") {
+#ifdef __APPLE__
+    const auto said = [](const std::string& tool, const std::vector<std::string>& arguments) {
+        const std::expected<fb::process_result_t, std::string> ran =
+            fb::run_process(tool, arguments);
+        REQUIRE(ran);
+        REQUIRE(ran->exit_code == 0);
+        return ran->output;
+    };
+    // The oldest macOS each of a file's objects is for, as its load commands say.
+    const auto oldest = [&](const std::filesystem::path& file) {
+        std::set<std::string> versions;
+        std::istringstream lines(said("/usr/bin/otool", { "-l", fb::to_utf8(file) }));
+        for (std::string line; std::getline(lines, line);) {
+            if (const std::size_t at = line.find("minos "); at != std::string::npos) {
+                versions.insert(line.substr(at + 6));
+            }
+        }
+
+        return versions;
+    };
+    const std::set<std::string> wanted{ std::string(fb::build_config::macos_minimum) };
+    const std::filesystem::path source =
+        write_source("oldest_macos.fb", "Import std.core\nPrint(\"{1.5:.2f}\")\n");
+    for (const bool release : { false, true }) {
+        const std::filesystem::path program =
+            std::filesystem::path(FB_TEST_OUTPUT) / (release ? "oldest_release" : "oldest_debug");
+        std::vector<std::string> arguments{ "build", fb::to_utf8(source), "-o",
+                                            fb::to_utf8(program) };
+        if (release) {
+            arguments.emplace_back("--release");
+        }
+
+        const fb::process_result_t built = fb_run(arguments);
+        INFO(built.output);
+        REQUIRE(built.exit_code == 0);
+        CHECK(oldest(program) == wanted);
+    }
+
+    // A function newer than that is a weak symbol, which is null on an older macOS, so calling it
+    // would crash there.
+    std::size_t archives = 0;
+    for (const std::filesystem::directory_entry& entry :
+         std::filesystem::directory_iterator(fb::build_config::library_directory)) {
+        const std::string name = fb::to_utf8(entry.path().filename());
+        // Apple's own, which guards what it calls.
+        if (entry.path().extension() != ".a" || name.starts_with("libclang_rt")) {
+            continue;
+        }
+
+        INFO(name);
+        CHECK(oldest(entry.path()) == wanted);
+        std::string newer;
+        std::istringstream lines(said("/usr/bin/nm", { "-m", fb::to_utf8(entry.path()) }));
+        for (std::string line; std::getline(lines, line);) {
+            if (line.contains("(undefined) weak external")) {
+                newer += line + "\n";
+            }
+        }
+
+        CHECK(newer.empty());
+        ++archives;
+    }
+
+    CHECK(archives > 10);
+#else
+    SKIP("only macOS's programs say the oldest macOS they run on");
+#endif
 }
 
 TEST_CASE("fb --version prints the version, the commit, and the target", "[cli]") {

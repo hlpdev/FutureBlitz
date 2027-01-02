@@ -1,3 +1,8 @@
+# Programs link these, so they're built for the oldest macOS they run on.
+if(APPLE)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET ${FB_MACOS_MINIMUM})
+endif()
+
 # The C libraries std is built on, each fetched and built by the C compiler that builds the
 # runtime, for the build's target, as an archive of its own, so a program links only what it
 # uses. docs/stdlib.md lists them, and fb names each one a build links, with its license.

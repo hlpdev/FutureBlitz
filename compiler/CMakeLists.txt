@@ -71,19 +71,11 @@ endif()
 execute_process(COMMAND ${CMAKE_CXX_COMPILER} -dumpmachine
   OUTPUT_VARIABLE FB_TARGET_TRIPLE OUTPUT_STRIP_TRAILING_WHITESPACE)
 
-# The oldest macOS a program runs on: the runtime's, which without a deployment target is the
-# one its Darwin version stands for, as LLVM reads the target (Darwin 24.6 is macOS 15.6).
-set(FB_MACOS_MINIMUM "")
+# A program's code is for the oldest macOS it runs on, not the one this compiler runs on, which
+# -dumpmachine says.
 if(APPLE)
-  set(FB_MACOS_MINIMUM "${CMAKE_OSX_DEPLOYMENT_TARGET}")
-  if(NOT FB_MACOS_MINIMUM AND FB_TARGET_TRIPLE MATCHES "darwin([0-9]+)(\\.([0-9]+))?")
-    math(EXPR fb_macos_major "${CMAKE_MATCH_1} - 9")
-    set(fb_macos_minor "${CMAKE_MATCH_3}")
-    if(NOT fb_macos_minor)
-      set(fb_macos_minor 0)
-    endif()
-    set(FB_MACOS_MINIMUM "${fb_macos_major}.${fb_macos_minor}")
-  endif()
+  string(REGEX REPLACE "-apple-.*$" "-apple-macosx${FB_MACOS_MINIMUM}.0" FB_TARGET_TRIPLE
+         "${FB_TARGET_TRIPLE}")
 endif()
 
 # The notices are named by their files, in the folder third_party writes them to.
