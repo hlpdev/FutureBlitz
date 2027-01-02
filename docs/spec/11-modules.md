@@ -155,6 +155,8 @@ layout = { path = "../layout", version = "0.4" }    # its folder here, 0.4 once 
   README.md (README or README.txt); `repository`, `homepage`, and `documentation`, `https://`
   URLs; `keywords`, at most five, each lowercase letters, digits, and `-`, not starting with `-`,
   at most 32 long; and `fb`, the range of fb's versions the package builds with, like `">=1.2"`.
+  Building or checking it, or a program that depends on it, with an fb outside that range is an
+  error that names the range and the fb, and none of its code is read.
 - A dependency is a package from a registry, by a range of its versions, `geometry = "1.2"` or
   `geometry = { version = "1.2" }`, a local one by its folder, `{ path = "../geometry" }`, or a
   local one that's published too, by both, `{ path = "../geometry", version = "1.2" }`, as

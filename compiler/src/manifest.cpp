@@ -1,5 +1,6 @@
 #include "fb/manifest.hpp"
 
+#include "fb/build_config.hpp"
 #include "fb/token.hpp"
 #include "fb/utf8.hpp"
 
@@ -323,8 +324,9 @@ private:
                 const std::optional<std::string> text = string_of(field, value, "\">=0.2\"");
                 const std::expected<version_range_t, std::string> range =
                     text ? parse_range(*text) : std::unexpected(std::string());
+                manifest.fb_span = span_of(value.source());
                 if (text && !range) {
-                    fail(span_of(value.source()), "{}", range.error());
+                    fail(manifest.fb_span, "{}", range.error());
                 } else if (range) {
                     manifest.fb = *range;
                 }
@@ -1139,6 +1141,11 @@ std::span<const manifest_table_t> manifest_tables() {
 
 std::span<const manifest_key_t> manifest_keys() {
     return keys;
+}
+
+bool takes_this_fb(const manifest_t& manifest) {
+    const std::expected<version_t, std::string> fb = parse_version(build_config::version);
+    return !manifest.fb || (fb && manifest.fb->matches(*fb));
 }
 
 std::optional<manifest_t> read_manifest(const source_file_t& file, diagnostic_bag_t& diagnostics) {

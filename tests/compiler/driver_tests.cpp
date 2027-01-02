@@ -1,4 +1,5 @@
 #include "binary_images.hpp"
+#include "fb/build_config.hpp"
 #include "fb/commit.hpp"
 #include "fb/disk.hpp"
 #include "fb/doc.hpp"
@@ -3876,6 +3877,42 @@ TEST_CASE("a package's icon has to be an .ico file that's there", "[driver]") {
     CHECK(messages() ==
           std::vector<std::string>{ "app/project.toml: \"art/app.ico\": art/app.ico isn't an .ico "
                                     "file, which a program's icon is" });
+}
+
+TEST_CASE("a package whose fb range this fb isn't in doesn't build", "[driver]") {
+    const packages_t packages;
+    const auto toml = [](const std::string_view name, const std::string_view rest) {
+        return std::format("[project]\nname = \"{}\"\nversion = \"0.1.0\"\n{}", name, rest);
+    };
+    const auto messages = [&] {
+        const std::expected<fb::compilation_t, std::string> read =
+            fb::compile_file(packages / "app");
+        return read ? packages.messages(*read) : std::vector<std::string>{ read.error() };
+    };
+    const auto needs = [](const std::string_view name, const std::string_view range) {
+        return std::format("{0}/project.toml: \"{1}\": {0} needs fb {1}, and this fb is {2}; "
+                           "https://futureblitz.dev/download/ has the newest",
+                           name, range, fb::build_config::version);
+    };
+    // Its code isn't read, as it may be of another fb's language.
+    packages.write("app/main.fb", "Print(nope)\n");
+    for (const std::string_view range : { ">=999.1", "<0.5" }) {
+        packages.write("app/project.toml", toml("app", std::format("fb = \"{}\"\n", range)));
+        CHECK(messages() == std::vector<std::string>{ needs("app", range) });
+    }
+
+    packages.write("app/main.fb", "Import std.core\nPrint(\"app\")\n");
+    packages.write("app/project.toml",
+                   toml("app", std::format("fb = \">={}\"\n", fb::build_config::version)));
+    CHECK(messages().empty());
+
+    // A path dependency's is its own, said once however many packages name it.
+    packages.write("app/project.toml", toml("app", "[dependencies]\ngeo = { path = \"../geo\" }\n"
+                                                   "shapes = { path = \"../shapes\" }\n"));
+    packages.write("shapes/project.toml",
+                   toml("shapes", "[dependencies]\ngeo = { path = \"../geo\" }\n"));
+    packages.write("geo/project.toml", toml("geo", "fb = \">=999\"\n"));
+    CHECK(messages() == std::vector<std::string>{ needs("geo", ">=999") });
 }
 
 TEST_CASE("a dependency's project.toml is checked as its own package's is", "[driver]") {

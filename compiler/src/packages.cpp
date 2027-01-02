@@ -43,7 +43,7 @@ std::optional<std::string> read_text(const std::filesystem::path& path) {
 /// The registry dependencies of a package and the local packages it depends on, and theirs.
 struct wanted_t {
     std::vector<requirement_t> requirements;
-    /// A project.toml among them has mistakes.
+    /// A project.toml among them has mistakes, or needs another fb.
     bool broken = false;
     /// The program's mirror of futureblitz.dev, when its [registries] names futureblitz again.
     std::optional<std::string> mirror;
@@ -68,7 +68,8 @@ void collect(const std::filesystem::path& folder, std::set<std::filesystem::path
     const source_file_t file(file_id_t{}, to_utf8(root / "project.toml"), *text);
     diagnostic_bag_t diagnostics;
     const std::optional<manifest_t> manifest = read_manifest(file, diagnostics);
-    if (!manifest) {
+    // What this fb can't build keeps the fb.lock of the one that can.
+    if (!manifest || !takes_this_fb(*manifest)) {
         wanted.broken = true;
         return;
     }

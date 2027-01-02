@@ -143,8 +143,10 @@ struct manifest_t {
     std::optional<std::string> homepage;
     std::optional<std::string> documentation;
     std::vector<std::string> keywords;
-    /// `[project] fb`: the versions of fb it builds with, which a registry's resolver checks.
+    /// `[project] fb`: the versions of fb it builds with, which a build and a registry's resolver
+    /// check.
     std::optional<version_range_t> fb;
+    span_t fb_span;
     /// [registries], in the order the file has them.
     std::vector<registry_entry_t> registries;
 };
@@ -212,6 +214,9 @@ struct manifest_key_t {
 /// Why text can't be a package's name, which is an identifier, but not std, or nullopt when it
 /// can be.
 [[nodiscard]] std::optional<std::string> package_name_error(std::string_view text);
+
+/// Whether this fb is one the package `manifest` is of builds with, by its `fb` range.
+[[nodiscard]] bool takes_this_fb(const manifest_t& manifest);
 
 /// Reads `file`, a project.toml: errors for what it can't use, at their lines, and warnings for
 /// the keys it doesn't know. nullopt after an error.

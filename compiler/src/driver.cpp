@@ -2846,6 +2846,25 @@ private:
             return std::nullopt;
         }
 
+        // Its code may be of another fb's language, so none of it is read.
+        if (!takes_this_fb(*manifest)) {
+            if (named != nullptr && locked != nullptr) {
+                fail(named->range_span,
+                     "{} v{} needs fb {}, and this fb is {}; fb update locks a version this fb "
+                     "builds, if there is one, and https://futureblitz.dev/download/ has the "
+                     "newest fb",
+                     manifest->name, manifest->version, manifest->fb->text, build_config::version);
+            } else {
+                fail(manifest->fb_span,
+                     "{} needs fb {}, and this fb is {}; https://futureblitz.dev/download/ has the "
+                     "newest",
+                     manifest->name, manifest->fb->text, build_config::version);
+            }
+
+            m_broken.push_back(root);
+            return std::nullopt;
+        }
+
         // The main package is a registry's for a build step's program from the cache.
         if (locked != nullptr && manifest->version != locked->version) {
             fail(named != nullptr ? named->range_span : manifest->name_span,

@@ -3,6 +3,15 @@
 What each milestone and step added, by name, and each review's fixes, as CLAUDE.md kept
 them while each was built. Newest first.
 
+## After 1.5.5
+
+- **A package's `fb` range is enforced** (scpcb-x, 2027-01-01): only the resolver read it, for a
+  registry's versions, so `fb = ">=1.5.5"` in a program's own project.toml said nothing to an older
+  fb. Now the loader stops at a package whose range leaves this fb out (`takes_this_fb()`): the
+  program's own, a path dependency's, or a version fb.lock has, before any of its code is read, and
+  `sync_packages()` leaves fb.lock as it is. Tests: driver, packages, and cli "fb check, build,
+  run, and test stop at an fb range this fb isn't in".
+
 ## 1.5.5
 
 A Windows program's icon, stack traces that name the call that was made, and programs without the

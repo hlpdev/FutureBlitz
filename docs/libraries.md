@@ -180,6 +180,8 @@ its path dependencies', and each picked version's, from its index line. It tries
 version first, but a version fb.lock has goes first while every range still allows it, so adding
 a dependency changes nothing else. It skips yanked versions, unless fb.lock has them, and versions
 whose `fb` range this fb isn't in; `fb update` resolves anew, so a yanked version it unlocks goes.
+A version fb.lock already has whose `fb` range leaves this fb out is the build's error, and so is
+the program's own range or a path dependency's, which leaves fb.lock as it is.
 When a choice leads to a conflict, it jumps back to the choice that made it, the version whose
 range conflicts or the program's own, past any unrelated choices in between, and tries that one's
 next newest; when nothing works, it says which ranges conflict and who asks for each:

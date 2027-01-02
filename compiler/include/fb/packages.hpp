@@ -32,7 +32,8 @@ struct sync_options_t {
 
 /// What sync_packages() did.
 struct sync_result_t {
-    /// The package's project.toml has mistakes, so nothing was done; a compile reports them.
+    /// The package's project.toml or a path dependency's has mistakes, or an `fb` range this fb
+    /// isn't in, so nothing was done; a compile reports it.
     bool broken = false;
     /// fb.lock, as it is now.
     lockfile_t lockfile;

@@ -358,6 +358,25 @@ TEST_CASE("fb publish, add, search, and yank work with a registry on disk", "[cl
     const fb::process_result_t updated = fb_run({ "update" });
     CHECK(updated.exit_code == 0);
     CHECK(fb_run({ "update", "nope" }).output.contains("fb.lock has no package nope to update"));
+
+    // A project that needs another fb is left as it is.
+    std::string newer = sandbox.read("game/project.toml");
+    newer.insert(newer.find("version"), "fb = \">=999\"\n");
+    sandbox.write("game/project.toml", newer);
+    const std::string locked = sandbox.read("game/fb.lock");
+    for (const std::vector<std::string>& arguments : {
+             std::vector<std::string>{ "add", "shapes", "--registry", "local" },
+             std::vector<std::string>{ "update" },
+         }) {
+        const fb::process_result_t refused = fb_run(arguments);
+        INFO(refused.output);
+        CHECK(refused.exit_code == 1);
+        CHECK(refused.output.contains("project.toml has mistakes or needs another fb, which fb "
+                                      "check shows"));
+    }
+
+    CHECK(sandbox.read("game/project.toml") == newer);
+    CHECK(sandbox.read("game/fb.lock") == locked);
 }
 
 TEST_CASE("fb publish checks a path dependency's version is the registry's, and builds the "

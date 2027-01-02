@@ -1,3 +1,5 @@
+#include "fb/build_config.hpp"
+#include "fb/disk.hpp"
 #include "fb/driver.hpp"
 #include "fb/interface.hpp"
 #include "fb/lint.hpp"
@@ -12,6 +14,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <ios>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -197,6 +200,47 @@ TEST_CASE("a range fb.lock is outside resolves again, and what's no longer used 
     CHECK(alone->lockfile.packages.empty());
     CHECK(said.lines ==
           std::vector<std::string>{ "Removing physics v1.0.0", "Removing shapes v0.3.4" });
+}
+
+TEST_CASE("a game this fb can't build keeps its fb.lock", "[packages]") {
+    const world_t world;
+    said_t said;
+    REQUIRE(world.sync(said));
+    const std::string before = world.sandbox.read("game/fb.lock");
+    // With a range that would lock another physics.
+    world.game("physics = { version = \"=1.0.0\", registry = \"local\" }\n");
+    std::string project = world.sandbox.read("game/project.toml");
+    project.insert(project.find("\n\n"), "\nfb = \">=999\"");
+    world.sandbox.write("game/project.toml", project);
+    said.lines.clear();
+    for (const bool update : { false, true }) {
+        const std::expected<fb::sync_result_t, std::string> synced =
+            world.sync(said, { .update = update });
+        REQUIRE(synced);
+        CHECK(synced->broken);
+    }
+
+    CHECK(said.lines.empty());
+    CHECK(world.sandbox.read("game/fb.lock") == before);
+    CHECK(world.run().starts_with("game needs fb >=999, and this fb is "));
+}
+
+TEST_CASE("a locked package whose fb range this fb isn't in stops the build", "[packages]") {
+    const world_t world;
+    said_t said;
+    REQUIRE(world.sync(said));
+    // As another fb locked it: this one's resolver wouldn't pick it.
+    const fb::lockfile_t lockfile = world.sync(said)->lockfile;
+    const std::filesystem::path cached = fb::package_cache_folder(
+        world.index, lockfile.packages[1].name, lockfile.packages[1].version);
+    std::string project = fb::disk::read(cached / "project.toml").value_or("");
+    REQUIRE(project.contains("version"));
+    project.insert(project.find("version"), "fb = \">=999\"\n");
+    std::ofstream(cached / "project.toml", std::ios::binary) << project;
+    CHECK(world.run() == std::format("shapes v0.3.4 needs fb >=999, and this fb is {}; fb update "
+                                     "locks a version this fb builds, if there is one, and "
+                                     "https://futureblitz.dev/download/ has the newest fb",
+                                     fb::build_config::version));
 }
 
 TEST_CASE("an archive that isn't what fb.lock says stops the build", "[packages]") {

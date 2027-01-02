@@ -989,6 +989,26 @@ TEST_CASE("fb check checks a file of a package's tests/ folder as fb test compil
                       "is one of fb test's modules, with no program of its own");
 }
 
+TEST_CASE("fb check, build, run, and test stop at an fb range this fb isn't in", "[cli]") {
+    const std::filesystem::path app = std::filesystem::path(FB_TEST_OUTPUT) / "fb_range";
+    std::filesystem::remove_all(app);
+    write_source("fb_range/project.toml", "[project]\nname = \"fbkey\"\nversion = \"1.0.0\"\n"
+                                          "fb = \">=999.1\"\n");
+    write_source("fb_range/main.fb", "Import std.core\nPrint(\"ran\")\n");
+    write_source("fb_range/tests/one_test.fb",
+                 "Import std.test\n@Test Function One()\n    Expect(True)\nEnd Function\n");
+    for (const std::string command : { "check", "build", "run", "test" }) {
+        const fb::process_result_t stopped = fb_run({ command, fb::to_utf8(app) });
+        INFO(stopped.output);
+        CHECK(stopped.exit_code == 1);
+        CHECK(stopped.output.contains("project.toml:4:6: error: fbkey needs fb >=999.1, and this "
+                                      "fb is "));
+        CHECK_FALSE(stopped.output.contains("ran\n"));
+    }
+
+    CHECK_FALSE(std::filesystem::exists(app / "fb.lock"));
+}
+
 TEST_CASE("FB_COLUMNS=utf-16 counts diagnostics' columns in UTF-16 code units", "[cli]") {
     // Two U+1F600s before the error take a code point each, and two UTF-16 units each.
     const std::filesystem::path source =

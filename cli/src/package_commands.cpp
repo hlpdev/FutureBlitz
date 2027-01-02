@@ -451,8 +451,9 @@ int add_command(const console_t& console, const options_t& options) {
 
     const std::filesystem::path manifest = *root / "project.toml";
     const std::optional<std::string> before = read_text(manifest);
-    if (!before || !manifest_of(*root)) {
-        console.error("project.toml has mistakes, which fb check shows");
+    const std::optional<manifest_t> read = manifest_of(*root);
+    if (!before || !read || !takes_this_fb(*read)) {
+        console.error("project.toml has mistakes or needs another fb, which fb check shows");
         return compile_errors_exit_code;
     }
 
@@ -539,7 +540,7 @@ int update_command(const console_t& console, const options_t& options) {
     sync.update_names = options.names;
     const std::expected<sync_result_t, std::string> synced = sync_packages(*root, sync);
     if (synced && synced->broken) {
-        console.error("project.toml has mistakes, which fb check shows");
+        console.error("project.toml has mistakes or needs another fb, which fb check shows");
         return compile_errors_exit_code;
     }
 
