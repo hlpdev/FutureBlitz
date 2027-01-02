@@ -5,6 +5,13 @@ them while each was built. Newest first.
 
 ## After 1.5.5
 
+- **Programs run on macOS 13.3** (scpcb-x's find, and the user's yes, 2027-01-01): with no
+  deployment target a release's programs were marked for the macOS of the Mac that built it, 15.6.
+  `FB_MACOS_MINIMUM` is now what the runtime, std's bundled libraries, a program's own code, and
+  its link are for, and fb itself is for 15.0. Nothing in them needs newer than 13.3, whose C++
+  library is the first with `std::to_chars` for floats. Test: cli "on macOS a program, and what it
+  links, is for the oldest macOS programs run on", which reads each one's load commands and weak
+  symbols. No Mac older than 15 has run one.
 - **A package's `fb` range is enforced** (scpcb-x, 2027-01-01): only the resolver read it, for a
   registry's versions, so `fb = ">=1.5.5"` in a program's own project.toml said nothing to an older
   fb. Now the loader stops at a package whose range leaves this fb out (`takes_this_fb()`): the

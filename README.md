@@ -6,9 +6,9 @@ FutureBlitz is a compiled, general-purpose language with BASIC's readability and
 Each release is on [GitHub Releases](https://github.com/hlpdev/FutureBlitz/releases), for Windows
 10 or newer (x64, which arm64 Windows runs too), Linux (x64 and arm64, with glibc 2.35, as Ubuntu
 22.04, Debian 12, and Fedora 36 have; the programs fb builds run on glibc 2.28, as RHEL 8 and
-Ubuntu 20.04 have), and macOS 15 or newer (arm64 and x64). On Windows, fb's programs, the MSI, and
-setup.exe are signed. macOS's aren't, so a browser warns about an archive or a .pkg it downloads;
-the install script and Homebrew don't.
+Ubuntu 20.04 have), and macOS 15 or newer (arm64 and x64; the programs fb builds run on macOS
+13.3). On Windows, fb's programs, the MSI, and setup.exe are signed. macOS's aren't, so a browser
+warns about an archive or a .pkg it downloads; the install script and Homebrew don't.
 
 Each way below installs a published release; before the first one, build FutureBlitz from source,
 as [Building from source](#building-from-source) says.

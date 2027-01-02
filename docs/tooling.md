@@ -97,7 +97,7 @@ other people can install and use every day in an editor. Step 0 settled what was
   hash, as sha256sum writes it, which publish.yml makes the formula from.
 - What fb itself needs: Windows 10 or newer (x64, which arm64 Windows runs too), Ubuntu 22.04 or
   newer, or another Linux with glibc 2.35, and macOS 15 or newer (the user, 2026-10-29). The
-  programs it builds run on glibc 2.28, and on the macOS fb runs on.
+  programs it builds run on glibc 2.28, and on macOS 13.3 (the user, 2027-01-01).
 - Each target's archive, `futureblitz-<version>-<target>.zip` on Windows and `.tar.gz`
   elsewhere, holds one folder of that name, laid out as above. `cmake --install <build> --prefix
   <folder>` writes it (cmake/install.cmake), under `DESTDIR` too, and the install test in ctest
@@ -178,7 +178,10 @@ other people can install and use every day in an editor. Step 0 settled what was
   which the release takes as `FB_TOOLCHAIN_PREBUILT`. apt.llvm.org's lld and libclang load its
   libLLVM, which goes beside them with what it loads.
 - macOS: fb needs Apple's Command Line Tools for the SDK, and is built with Homebrew's LLVM on
-  macOS 15, for macOS 15 and newer.
+  macOS 15, for macOS 15 and newer. lib/<target>/ and programs are for macOS 13.3 and newer
+  (`FB_MACOS_MINIMUM`), whose C++ library is the first with the `std::to_chars` for floats that
+  the runtime writes them with. A function newer than that would be a weak symbol, null on an
+  older macOS, so a test checks that no archive has one.
 - fb-bindgen finds clang's headers in lib/clang/ and the target's C headers in
   lib/<target>/include/ (MinGW-w64's and winpthreads', or glibc 2.28's and the kernel's), or on
   macOS the SDK's, from `xcrun`; a build folder has libclang's own and the C compiler's.
